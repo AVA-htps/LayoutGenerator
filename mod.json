@@ -62,7 +62,7 @@
 		},
 		"speed-timings": {
 			"name": "Portal timings",
-			"description": "Easier to edit with the speed portal button in the editor: it has a player for the level's song, press Mark to put the selected portal at the current millisecond. If not empty, portals of each kind that has a timing (speed, gamemode, gravity, size) are only placed at these seconds instead of at random. Format: <second> <portal>, separated by commas. Second can be 12.5, 12.345 or 1:05.5. Portal is 0.5x, 1x, 2x, 3x, 4x, cube, ship, ball, ufo, wave, robot, spider, swing, gravity-normal, gravity-flip, size-normal or mini. Example: 0 1x, 15 2x, 15 ship, 42.5 3x, 1:10 cube",
+			"description": "Easier to edit with the speed portal button in the editor: it has a player for the level's song, press Mark to put the selected portal at the current millisecond. Portals are placed at these seconds. If there is a speed timing, speed portals are only placed by the timings; gamemode, gravity and size portals are still also placed at random. Format: <second> <portal>, separated by commas. Second can be 12.5, 12.345 or 1:05.5. Portal is 0.5x, 1x, 2x, 3x, 4x, cube, ship, ball, ufo, wave, robot, spider, swing, gravity-normal, gravity-flip, size-normal or mini. Example: 0 1x, 15 2x, 15 ship, 42.5 3x, 1:10 cube",
 			"type": "string",
 			"default": ""
 		},

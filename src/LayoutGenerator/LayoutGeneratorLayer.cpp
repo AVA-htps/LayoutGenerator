@@ -442,11 +442,10 @@ void LayoutGeneratorLayer::update(float dt)
         if (!onBeat)
             excludeTags |= PoolTag::GAMEMODE | PoolTag::SPEED | PoolTag::SIZE_;
 
-        // speed and gamemode are controlled by the custom timings
+        // speed is controlled by the custom timings. gamemode, gravity and size timings are
+        // placed on top of the usual random portals
         if (m_useCustomSpeedTimings)
             excludeTags |= PoolTag::SPEED;
-        if (m_timedGamemodes)
-            excludeTags |= PoolTag::GAMEMODE;
 
         // experimental gameplay
         if (!mod->getSettingValue<bool>("experimental-gameplay"))
@@ -815,11 +814,6 @@ const PoolObject *LayoutGeneratorLayer::fishLegally(PlayerData *pd, float dt, in
             // object id whitelist
             if (ObjectSettingsNode::isWhitelistable(fish->objectId) &&
                 !objectWhitelist.contains(fish->objectId))
-                return 0.f;
-
-            // gravity and size portals are controlled by the custom timings
-            if (fish->tags & PoolTag::PORTAL &&
-                ((m_timedGravity && fish->tags & PoolTag::GRAVITY) || (m_timedSize && fish->tags & PoolTag::SIZE_)))
                 return 0.f;
 
             // objects turned off for the current gamemode
