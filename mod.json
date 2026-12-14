@@ -8,7 +8,7 @@
 	},
 	"id": "profdragon.layoutgenerator",
 	"name": "Layout Generator",
-	"version": "v1.6.0",
+	"version": "v1.7.0",
 	"developer": "ProfDragon",
 	"description": "Procedurally generate Geometry Dash layouts",
 	"dependencies": {
@@ -61,8 +61,8 @@
 			"type": "title"
 		},
 		"speed-timings": {
-			"name": "Speed timings",
-			"description": "Easier to edit with the speed portal button in the editor. If not empty, speed portals are only placed at these seconds instead of at random. Format: <second> <speed>, separated by commas. Second can be 12.5 or 1:05.5, speed is 0.5x, 1x, 2x, 3x or 4x. Example: 0 1x, 15 2x, 42.5 3x, 1:10 1x",
+			"name": "Portal timings",
+			"description": "Easier to edit with the speed portal button in the editor: it has a player for the level's song, press Mark to put the selected portal at the current millisecond. If not empty, portals of each kind that has a timing (speed, gamemode, gravity, size) are only placed at these seconds instead of at random. Format: <second> <portal>, separated by commas. Second can be 12.5, 12.345 or 1:05.5. Portal is 0.5x, 1x, 2x, 3x, 4x, cube, ship, ball, ufo, wave, robot, spider, swing, gravity-normal, gravity-flip, size-normal or mini. Example: 0 1x, 15 2x, 15 ship, 42.5 3x, 1:10 cube",
 			"type": "string",
 			"default": ""
 		},

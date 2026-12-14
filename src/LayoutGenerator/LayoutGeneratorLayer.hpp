@@ -70,19 +70,25 @@ protected:
 
     float m_tapBalance = 0.f;
 
-    // custom speed changer timings (empty if disabled)
-    bool m_useCustomSpeedTimings = false;
-
+    // custom portal timings (empty if disabled)
     std::vector<speed_timings::Timing> m_speedTimings;
 
     size_t m_speedTimingIndex = 0;
 
-    // speed portal waiting to be placed, -1 if none
-    int m_pendingSpeedObjectId = -1;
+    // speed portals are only placed by the timings (at least one speed timing exists)
+    bool m_useCustomSpeedTimings = false;
 
-    int m_pendingSpeedState = 0;
+    // same for gamemode, gravity and size portals
+    bool m_timedGamemodes = false;
 
-    // frames to wait before retrying to place the pending speed portal
+    bool m_timedGravity = false;
+
+    bool m_timedSize = false;
+
+    // portals whose time has come but that couldn't be placed yet, at most one per category
+    std::vector<int> m_pendingPortals;
+
+    // frames to wait before placing the next timed portal
     int m_speedPortalCooldown = 0;
 
 protected:
@@ -90,10 +96,10 @@ protected:
 
     void reset();
 
-    // reads and parses the custom speed timings setting
+    // reads and parses the custom portal timings setting
     void loadSpeedTimings();
 
-    // places the pending custom speed portal if possible, returns the placed fish
+    // places a pending timed portal if possible, returns the placed fish
     const PoolObject *updateSpeedTimings(PlayerData *pd);
 
     // start building

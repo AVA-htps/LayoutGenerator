@@ -35,8 +35,8 @@ class $modify(EditorUI)
             menu_selector(LayoutGeneratorLayer::onSettingsButton));
         settingsButton->setID("settings-button"_spr);
 
-        // opens the custom speed portal timings popup
-        auto speedIcon = createSpeedSprite(speed_timings::Speed::X2);
+        // opens the portal timings popup (song player + markers)
+        auto speedIcon = createPortalSprite(202);
         speedIcon->setScale(.6f);
         auto speedSprite = CircleButtonSprite::create(speedIcon, CircleBaseColor::DarkAqua);
         speedSprite->setScale(0.83f);

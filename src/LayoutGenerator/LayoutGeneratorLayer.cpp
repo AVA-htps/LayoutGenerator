@@ -67,23 +67,56 @@ void LayoutGeneratorLayer::reset()
     loadSpeedTimings();
 }
 
+// the player state a timed portal switches to
+static int stateForPortal(int objectId) {
+    switch (objectId) {
+        case 200: return PoolState::SPEED_SLOW;
+        case 201: return PoolState::SPEED_NORMAL;
+        case 202: return PoolState::SPEED_2;
+        case 203: return PoolState::SPEED_3;
+        case 1334: return PoolState::SPEED_4;
+        case 10: return PoolState::GRAVITY_NORMAL;
+        case 11: return PoolState::GRAVITY_REVERSE;
+        case 99: return PoolState::SIZE_NORMAL;
+        case 101: return PoolState::SIZE_MINI;
+        case 12: return PoolState::GAMEMODE_CUBE;
+        case 13: return PoolState::GAMEMODE_SHIP;
+        case 47: return PoolState::GAMEMODE_BALL;
+        case 111: return PoolState::GAMEMODE_UFO;
+        case 660: return PoolState::GAMEMODE_WAVE;
+        case 745: return PoolState::GAMEMODE_ROBOT;
+        case 1331: return PoolState::GAMEMODE_SPIDER;
+        case 1933: return PoolState::GAMEMODE_SWING;
+    }
+    return 0;
+}
+
 void LayoutGeneratorLayer::loadSpeedTimings() {
     auto mod = Mod::get();
 
     m_useCustomSpeedTimings = false;
+    m_timedGamemodes = false;
+    m_timedGravity = false;
+    m_timedSize = false;
     m_speedTimings.clear();
     m_speedTimingIndex = 0;
-    m_pendingSpeedObjectId = -1;
-    m_pendingSpeedState = 0;
+    m_pendingPortals.clear();
     m_speedPortalCooldown = 0;
 
     auto result = speed_timings::parse(mod->getSettingValue<std::string>("speed-timings"));
     m_speedTimings = result.timings;
-    // custom timings are active whenever at least one timing is set
-    m_useCustomSpeedTimings = !m_speedTimings.empty();
 
+    // a kind of portal is only placed by the timings once at least one timing of it is set
     for (auto& timing : m_speedTimings) {
-        log::info("custom speed timing: {}s -> {}", timing.time, speed_timings::toString(timing.speed));
+        log::info("custom portal timing: {}s -> {}", timing.time, speed_timings::toString(timing.objectId));
+        auto info = speed_timings::portalById(timing.objectId);
+        if (!info) continue;
+        switch (info->category) {
+            case speed_timings::Category::SPEED: m_useCustomSpeedTimings = true; break;
+            case speed_timings::Category::GAMEMODE: m_timedGamemodes = true; break;
+            case speed_timings::Category::GRAVITY: m_timedGravity = true; break;
+            case speed_timings::Category::SIZE: m_timedSize = true; break;
+        }
     }
 
     if (!result.errors.empty()) {
@@ -92,49 +125,44 @@ void LayoutGeneratorLayer::loadSpeedTimings() {
             if (!bad.empty()) bad += ", ";
             bad += err;
         }
-        log::warn("invalid speed timings: {}", bad);
-        Notification::create("Invalid speed timings skipped: " + bad, NotificationIcon::Warning)
+        log::warn("invalid portal timings: {}", bad);
+        Notification::create("Invalid portal timings skipped: " + bad, NotificationIcon::Warning)
             ->show();
     }
 }
 
 const PoolObject* LayoutGeneratorLayer::updateSpeedTimings(PlayerData* pd) {
-    if (!m_useCustomSpeedTimings) return nullptr;
+    if (m_speedTimings.empty()) return nullptr;
 
-    // queue the latest timing that has been reached
+    // queue every timing that has been reached, a newer one replaces an older one of its kind
     while (m_speedTimingIndex < m_speedTimings.size() &&
            m_speedTimings[m_speedTimingIndex].time <= m_songTime) {
-        auto speed = m_speedTimings[m_speedTimingIndex].speed;
-        m_pendingSpeedObjectId = speed_timings::objectIdFor(speed);
-        switch (speed) {
-            case speed_timings::Speed::SLOW: m_pendingSpeedState = PoolState::SPEED_SLOW; break;
-            case speed_timings::Speed::NORMAL: m_pendingSpeedState = PoolState::SPEED_NORMAL; break;
-            case speed_timings::Speed::X2: m_pendingSpeedState = PoolState::SPEED_2; break;
-            case speed_timings::Speed::X3: m_pendingSpeedState = PoolState::SPEED_3; break;
-            case speed_timings::Speed::X4: m_pendingSpeedState = PoolState::SPEED_4; break;
-        }
+        auto objectId = m_speedTimings[m_speedTimingIndex].objectId;
         m_speedTimingIndex++;
+        auto info = speed_timings::portalById(objectId);
+        if (!info) continue;
+        std::erase_if(m_pendingPortals, [&](int pending) {
+            auto other = speed_timings::portalById(pending);
+            return other && other->category == info->category;
+        });
+        m_pendingPortals.push_back(objectId);
     }
 
     if (m_speedPortalCooldown > 0) m_speedPortalCooldown--;
 
-    if (m_pendingSpeedObjectId < 0) return nullptr;
-
-    // the player already has the requested speed
-    if (pd->state & m_pendingSpeedState) {
-        m_pendingSpeedObjectId = -1;
-        return nullptr;
-    }
+    // the player already is in the requested state
+    std::erase_if(m_pendingPortals, [&](int pending) { return (pd->state & stateForPortal(pending)) != 0; });
+    if (m_pendingPortals.empty()) return nullptr;
 
     // don't place on top of an object placed last frame, and give the player time to reach
     // a portal that was just placed
     if (m_speedPortalCooldown > 0 || !m_canPlaceNextFrame) return nullptr;
 
-    auto fish = GameObjectPool::findSpeedPortal(m_pendingSpeedObjectId,
-                                                pd->state & PoolState::GROUNDED);
+    auto objectId = m_pendingPortals.front();
+    auto fish = GameObjectPool::findTimedPortal(objectId, pd->state);
     if (!fish) {
-        log::error("speed portal {} not found in pool", m_pendingSpeedObjectId);
-        m_pendingSpeedObjectId = -1;
+        log::error("portal {} not found in pool", objectId);
+        m_pendingPortals.erase(m_pendingPortals.begin());
         return nullptr;
     }
 
@@ -143,7 +171,8 @@ const PoolObject* LayoutGeneratorLayer::updateSpeedTimings(PlayerData* pd) {
         // out of bounds or in the way of the player, try again next frame
         return nullptr;
     }
-    log::info("placed speed portal {} at song time {:.2f}s", m_pendingSpeedObjectId, m_songTime);
+    log::info("placed timed portal {} at song time {:.3f}s", objectId, m_songTime);
+    m_pendingPortals.erase(m_pendingPortals.begin());
     m_speedPortalCooldown = 5;
     return fish;
 }
@@ -205,7 +234,7 @@ void LayoutGeneratorLayer::update(float dt)
             const float spbNow = 60.f / mod->getSettingValue<float>("bpm");
             m_halfBeatCount = (int)((newSongTime + .133f) / spbNow * 2.f);
             m_speedTimingIndex = 0;
-            m_pendingSpeedObjectId = -1;
+            m_pendingPortals.clear();
             m_speedPortalCooldown = 0;
 
             // forget the previous attempt, its trail and state don't apply anymore
@@ -393,10 +422,11 @@ void LayoutGeneratorLayer::update(float dt)
     {
         log::debug("{} FLOOR FAILSAFE", m_fishId);
         CCPoint pos{pd->pos.x, m_boundsFloor + 6.f};
-        createObject(ObjectId::SPIDER_PAD, pos)->setFlipY(true);
+        if (auto pad = createObject(ObjectId::SPIDER_PAD, pos))
+            pad->setFlipY(true);
     }
 
-    // custom speed timings take priority over everything else
+    // custom portal timings take priority over everything else
     const PoolObject *speedFish = updateSpeedTimings(pd);
 
     // place new object
@@ -412,9 +442,11 @@ void LayoutGeneratorLayer::update(float dt)
         if (!onBeat)
             excludeTags |= PoolTag::GAMEMODE | PoolTag::SPEED | PoolTag::SIZE_;
 
-        // speed is controlled by the custom timings
+        // speed and gamemode are controlled by the custom timings
         if (m_useCustomSpeedTimings)
             excludeTags |= PoolTag::SPEED;
+        if (m_timedGamemodes)
+            excludeTags |= PoolTag::GAMEMODE;
 
         // experimental gameplay
         if (!mod->getSettingValue<bool>("experimental-gameplay"))
@@ -785,6 +817,11 @@ const PoolObject *LayoutGeneratorLayer::fishLegally(PlayerData *pd, float dt, in
                 !objectWhitelist.contains(fish->objectId))
                 return 0.f;
 
+            // gravity and size portals are controlled by the custom timings
+            if (fish->tags & PoolTag::PORTAL &&
+                ((m_timedGravity && fish->tags & PoolTag::GRAVITY) || (m_timedSize && fish->tags & PoolTag::SIZE_)))
+                return 0.f;
+
             // objects turned off for the current gamemode
             if (fish->objectId > 0 && currentGamemode.excluded.contains(fish->objectId))
                 return 0.f;
@@ -930,6 +967,9 @@ bool LayoutGeneratorLayer::placeFish(PlayerData *pd, const PoolObject *fish, boo
     {
         // I TRIED THIS AND IT CRASHED THE GAME BUT NOW IT WORKS I GUESS???
         auto tempObj = GameObject::createWithKey(fish->objectId);
+        // unknown object id (e.g. a custom object whose mod was removed)
+        if (!tempObj)
+            return false;
         if (pd->isUpsideDown())
         {
             if (fish->canFlip())
@@ -969,8 +1009,13 @@ bool LayoutGeneratorLayer::placeFish(PlayerData *pd, const PoolObject *fish, boo
         }
 
         if (shouldPlace)
-        {
             primaryObj = createObject(fish->objectId, pos);
+        // the editor can refuse to create an object (e.g. the object limit)
+        if (shouldPlace && !primaryObj)
+            shouldPlace = false;
+
+        if (shouldPlace)
+        {
             if (pd->isUpsideDown())
             {
                 if (fish->canFlip())
@@ -1060,7 +1105,8 @@ bool LayoutGeneratorLayer::placeFish(PlayerData *pd, const PoolObject *fish, boo
             tempObjRect.origin += pos;
             if (!doesRectInterfereWithTrail(tempObjRect, pd->pos.x, true, pd->state & PoolState::SIZE_MINI))
             {
-                createObject(ObjectId::BLOCK, pos)->setFlipY(up);
+                if (auto block = createObject(ObjectId::BLOCK, pos))
+                    block->setFlipY(up);
                 didPlace = true;
                 break;
             }
@@ -1103,10 +1149,14 @@ bool LayoutGeneratorLayer::placeFish(PlayerData *pd, const PoolObject *fish, boo
             CCPoint{pos.x, pos.y - 67.5f});
     }
 
-    // store this fish
-    m_fishId++;
-    m_lastPlacedFish = fish;
-    m_lastPlacedFishPos = pos;
+    // store this fish, but only if it was placed: a timed portal that is retried every frame
+    // would otherwise end the block platform that is still being placed
+    if (shouldPlace)
+    {
+        m_fishId++;
+        m_lastPlacedFish = fish;
+        m_lastPlacedFishPos = pos;
+    }
     return shouldPlace;
 }
 
@@ -1119,6 +1169,8 @@ void LayoutGeneratorLayer::placeCreditText(std::string text, CCPoint pos)
             return;
     }
     auto textObj = static_cast<TextGameObject *>(createObject(ObjectId::TEXT, pos));
+    if (!textObj)
+        return;
     textObj->updateCustomScaleX(0.5);
     textObj->updateCustomScaleY(0.5);
     textObj->m_zLayer = ZLayer::T2;
@@ -1128,6 +1180,8 @@ void LayoutGeneratorLayer::placeCreditText(std::string text, CCPoint pos)
 void LayoutGeneratorLayer::placeDBlock(CCPoint pos)
 {
     auto obj = createObject(ObjectId::D_BLOCK, pos);
+    if (!obj)
+        return;
     obj->updateCustomScaleX(3.0);
     obj->updateCustomScaleY(3.0);
 }
@@ -1135,6 +1189,8 @@ void LayoutGeneratorLayer::placeDBlock(CCPoint pos)
 void LayoutGeneratorLayer::placeDebugTrailBar(CCPoint pos)
 {
     auto obj = createObject(ObjectId::TRAIL_INDICATOR_PLACING, pos);
+    if (!obj)
+        return;
     obj->updateCustomScaleY(0.25);
     obj->setRotation(90.f);
     obj->m_editorLayer = 1;
@@ -1145,6 +1201,8 @@ void LayoutGeneratorLayer::placeDebugTrailClicking(CCPoint pos, bool isClicking)
     auto obj = createObject(
         isClicking ? ObjectId::TRAIL_INDICATOR_CLICKING : ObjectId::TRAIL_INDICATOR,
         pos);
+    if (!obj)
+        return;
     obj->updateCustomScaleX(0.25);
     obj->updateCustomScaleY(0.25);
     obj->m_editorLayer = 1;
@@ -1159,6 +1217,8 @@ void LayoutGeneratorLayer::placeJumpIndicator(CCPoint pos, int state)
         pos.y -= 5.f * sign;
 
     auto obj = createObject(isFlying ? ObjectId::JUMP_INDICATOR_FLYING : ObjectId::JUMP_INDICATOR_GROUNDED, pos);
+    if (!obj)
+        return;
 
     if (isFlying)
     {
@@ -1179,6 +1239,8 @@ void LayoutGeneratorLayer::placeJumpIndicator(CCPoint pos, int state)
 void LayoutGeneratorLayer::placeLabel(std::string text, CCPoint pos)
 {
     auto textObj = static_cast<TextGameObject *>(createObject(ObjectId::TEXT, pos));
+    if (!textObj)
+        return;
     textObj->updateCustomScaleX(0.25);
     textObj->updateCustomScaleY(0.25);
     textObj->m_editorLayer = 1;

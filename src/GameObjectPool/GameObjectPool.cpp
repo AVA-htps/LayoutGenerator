@@ -691,11 +691,15 @@ const PoolObject* GameObjectPool::fish(std::function<float(const PoolObject*)> f
     return std::get<0>(filtered.back());
 }
 
-const PoolObject* GameObjectPool::findSpeedPortal(int objectId, bool grounded) {
+const PoolObject* GameObjectPool::findTimedPortal(int objectId, int playerState) {
+    const PoolObject* centered = nullptr;
     for (auto& fish : pool) {
-        if (!(fish.tags & PoolTag::SPEED) || fish.objectId != objectId) continue;
-        bool isGroundedVariant = fish.alignPlayer == PoolAlign::BR;
-        if (isGroundedVariant == grounded) return &fish;
+        if (!(fish.tags & PoolTag::PORTAL) || fish.objectId != objectId) continue;
+        // variants that also make the player jump need a tap, which a timed portal doesn't do
+        if ((fish.tags & PoolTag::FALL) || (fish.tap != PoolTap::ANY && fish.tap != PoolTap::NO)) continue;
+        if (fish.matchesPlayerState(playerState)) return &fish;
+        // placed in front of the middle of the player, works in any state
+        if (!centered && fish.alignPlayer == PoolAlign::CR) centered = &fish;
     }
-    return nullptr;
+    return centered;
 }

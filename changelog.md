@@ -1,6 +1,9 @@
 # Unreleased
 
 - Added custom speed portal timings: pick the second and the speed in a popup in the editor
+- Added a song player to the timings popup: seek slider, play/pause, time with milliseconds and a Mark button (Space plays/pauses, M marks)
+- Timings can now place gamemode, gravity and size portals too, not only speed portals
+- Fixed crashes when the editor refuses to create an object
 
 
 # 1.5.0
