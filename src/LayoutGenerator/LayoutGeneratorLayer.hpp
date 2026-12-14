@@ -109,7 +109,8 @@ protected:
 
     const PoolObject *fishLegally(PlayerData *pd, float dt, int excludeTags, int requireTap);
 
-    void placeFish(PlayerData *pd, const PoolObject *fish, bool dedup = false, bool useLastY = false);
+    // returns whether the object was actually placed
+    bool placeFish(PlayerData *pd, const PoolObject *fish, bool dedup = false, bool useLastY = false);
 
     void placeCreditText(std::string text, CCPoint pos);
 

@@ -138,7 +138,11 @@ const PoolObject* LayoutGeneratorLayer::updateSpeedTimings(PlayerData* pd) {
         return nullptr;
     }
 
-    placeFish(pd, fish);
+    if (!placeFish(pd, fish))
+    {
+        // out of bounds or in the way of the player, try again next frame
+        return nullptr;
+    }
     log::info("placed speed portal {} at song time {:.2f}s", m_pendingSpeedObjectId, m_songTime);
     m_speedPortalCooldown = 5;
     return fish;
@@ -203,6 +207,23 @@ void LayoutGeneratorLayer::update(float dt)
             m_speedTimingIndex = 0;
             m_pendingSpeedObjectId = -1;
             m_speedPortalCooldown = 0;
+
+            // forget the previous attempt, its trail and state don't apply anymore
+            m_playerTrail.clear();
+            m_lastPlacedFish = nullptr;
+            m_lastPlacedFishPos = CCPoint{};
+            m_lastPlacedJumpIndicator = nullptr;
+            m_lastSpikeBottomPos = CCPoint{};
+            m_lastSpikeTopPos = CCPoint{};
+            m_placeAgainTimer = -1;
+            m_shouldTap = PoolTap::NO;
+            m_shouldTapTimer = 0;
+            m_tapBalance = 3.f;
+            m_hasTappedThisGamemode = false;
+            m_isClickingLastFrame = false;
+            m_gamemodePortalY = 0.f;
+            m_lastPlayerGamemode = PoolState::GAMEMODE_CUBE;
+            m_canPlaceNextFrame = true;
         }
         m_songTime = newSongTime;
         m_elapsedTime = m_songTime + .133f; // offset for better sync
@@ -230,6 +251,9 @@ void LayoutGeneratorLayer::update(float dt)
             placeJumpIndicator(trail.pos, trail.state);
     }
     pd->player->m_fields->m_queuedTrail.clear();
+    // the hook also queues trail for player 2 in dual, which is never used
+    if (editor->m_player2)
+        static_cast<MyPlayerObject *>(editor->m_player2)->m_fields->m_queuedTrail.clear();
 
     fillSpiderTrail(pd->pos);
 
@@ -277,7 +301,12 @@ void LayoutGeneratorLayer::update(float dt)
     bool useRandomClicks = !usePlayerClicks;
     bool onBeat = false;
     bool onHalfBeat = false;
-    if ((int)(m_elapsedTime / spb * 2.f) > m_halfBeatCount)
+    // after a lag spike the counter can be several half beats behind; skip the missed ones
+    // instead of placing one "on beat" object every frame until it catches up
+    const int currentHalfBeat = (int)(m_elapsedTime / spb * 2.f);
+    if (currentHalfBeat > m_halfBeatCount + 1)
+        m_halfBeatCount = currentHalfBeat - 1;
+    if (currentHalfBeat > m_halfBeatCount)
     {
         onBeat = m_halfBeatCount % 2 == 0;
         onHalfBeat = true;
@@ -873,7 +902,7 @@ const PoolObject *LayoutGeneratorLayer::fishLegally(PlayerData *pd, float dt, in
         });
 }
 
-void LayoutGeneratorLayer::placeFish(PlayerData *pd, const PoolObject *fish, bool dedup, bool useLastY)
+bool LayoutGeneratorLayer::placeFish(PlayerData *pd, const PoolObject *fish, bool dedup, bool useLastY)
 {
     // this log MIGHT cause crashes
     // log::info("{} {}", m_fishId, fish->name);
@@ -1021,10 +1050,11 @@ void LayoutGeneratorLayer::placeFish(PlayerData *pd, const PoolObject *fish, boo
                        ? m_boundsFloor
                        : std::max(m_boundsFloor, yMax - 150.f);
         }
-        CCPoint pos{pd->pos.x + pd->velScaled.x, utils::random::generate<float>(yMin, yMax)};
+        // near the bounds the range can be empty, then there is no room for the block
+        CCPoint pos{pd->pos.x + pd->velScaled.x, yMin <= yMax ? utils::random::generate<float>(yMin, yMax) : 0.f};
         auto tempObj = GameObject::createWithKey(ObjectId::BLOCK);
-        bool didPlace;
-        while (true)
+        bool didPlace = false;
+        while (yMin <= yMax)
         {
             auto tempObjRect = getObjectRect(tempObj);
             tempObjRect.origin += pos;
@@ -1077,10 +1107,17 @@ void LayoutGeneratorLayer::placeFish(PlayerData *pd, const PoolObject *fish, boo
     m_fishId++;
     m_lastPlacedFish = fish;
     m_lastPlacedFishPos = pos;
+    return shouldPlace;
 }
 
 void LayoutGeneratorLayer::placeCreditText(std::string text, CCPoint pos)
 {
+    // already placed by an earlier run (search all objects, it can be far back in the list)
+    for (auto object : CCArrayExt<GameObject *>(LevelEditorLayer::get()->m_objects))
+    {
+        if (object && object->m_objectID == ObjectId::TEXT && object->getPosition().getDistance(pos) < 1.f)
+            return;
+    }
     auto textObj = static_cast<TextGameObject *>(createObject(ObjectId::TEXT, pos));
     textObj->updateCustomScaleX(0.5);
     textObj->updateCustomScaleY(0.5);
@@ -1317,7 +1354,7 @@ GameObject *LayoutGeneratorLayer::getObjectNearPoint(CCPoint point, float radius
     auto length = editor->m_objects->count();
 
     // only iterate over the most recent objects for efficiency
-    for (int i = length - 1; i > std::max(0, (int)length - 100); i--)
+    for (int i = (int)length - 1; i >= std::max(0, (int)length - 100); i--)
     {
         GameObject *obj = static_cast<GameObject *>(editor->m_objects->objectAtIndex(i));
         if (obj == nullptr)
