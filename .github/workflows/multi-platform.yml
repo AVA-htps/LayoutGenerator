@@ -3,7 +3,7 @@ name: Build Geode Mod
 on:
   workflow_dispatch:
   push:
-    branches: [gd-2.2081-speed-timings, claude/project-thread-4g6v1k]
+    branches: [gd-2.2081-speed-timings, claude/project-thread-4g6v1k, claude/project-thread-y6grv4]
 
 jobs:
   build:

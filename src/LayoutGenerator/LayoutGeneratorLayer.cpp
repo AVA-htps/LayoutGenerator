@@ -169,7 +169,9 @@ void LayoutGeneratorLayer::update(float dt)
     // playerdata
     auto mod = Mod::get();
     auto editor = LevelEditorLayer::get();
-    auto pd = new PlayerData();
+    // on the stack: this runs every frame, a heap allocation here was never freed
+    PlayerData playerData;
+    auto pd = &playerData;
     pd->setPlayer(editor->m_player1);
     if (!pd->player)
     {
@@ -190,7 +192,19 @@ void LayoutGeneratorLayer::update(float dt)
     const bool hasLevelTime = levelTime > 0.0;
     if (hasLevelTime)
     {
-        m_songTime = editor->m_levelSettings->m_songOffset + (float)levelTime;
+        const float newSongTime = editor->m_levelSettings->m_songOffset + (float)levelTime;
+        // the level time jumped back (the player died and the playtest restarted), so the beat
+        // counter and the speed timings have to start over too, or nothing is placed on beat
+        // until the time catches up again
+        if (newSongTime < m_songTime - .5f)
+        {
+            const float spbNow = 60.f / mod->getSettingValue<float>("bpm");
+            m_halfBeatCount = (int)((newSongTime + .133f) / spbNow * 2.f);
+            m_speedTimingIndex = 0;
+            m_pendingSpeedObjectId = -1;
+            m_speedPortalCooldown = 0;
+        }
+        m_songTime = newSongTime;
         m_elapsedTime = m_songTime + .133f; // offset for better sync
     }
 
@@ -714,7 +728,8 @@ const PoolObject *LayoutGeneratorLayer::fishLegally(PlayerData *pd, float dt, in
     if (auto info = gamemodes::byState(pd->gamemode))
         currentGamemode = gamemodeSettings.get(info->portalId);
 
-    const int blindScanBehind = (int)(.3f / dt);
+    // at least 1, otherwise a lag spike (dt > 0.3s) reads past the end of the trail
+    const size_t blindScanBehind = dt > 0.f ? (size_t)std::max(1.f, .3f / dt) : 1;
     bool isBlind = false;
     if (!mod->getSettingValue<bool>("use-player-clicks") &&
         m_playerTrail.size() > blindScanBehind &&
@@ -1040,7 +1055,11 @@ void LayoutGeneratorLayer::placeFish(PlayerData *pd, const PoolObject *fish, boo
             pd->player->flipGravity(!pd->isUpsideDown(), true);
         pd->player->pushButton(PlayerButton::Jump);
         if (pd->state & PoolState::TAP_FLYING && m_lastPlacedJumpIndicator)
+        {
             editor->removeObject(m_lastPlacedJumpIndicator, true);
+            // don't keep a pointer to the removed object
+            m_lastPlacedJumpIndicator = nullptr;
+        }
     }
 
     // place label

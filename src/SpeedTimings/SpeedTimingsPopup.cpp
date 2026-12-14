@@ -218,7 +218,9 @@ void SpeedTimingsPopup::onRemove(size_t index) {
     if (index >= m_timings.size()) return;
     m_timings.erase(m_timings.begin() + index);
     save();
-    rebuildList();
+    // rebuild on the next frame: the rebuild deletes the remove button that is calling this
+    Ref<SpeedTimingsPopup> self = this;
+    Loader::get()->queueInMainThread([self] { self->rebuildList(); });
 }
 
 void SpeedTimingsPopup::onClearAll() {

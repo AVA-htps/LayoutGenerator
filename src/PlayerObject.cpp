@@ -26,10 +26,11 @@ class $modify(MyPlayerObject, PlayerObject)
             auto builder = editor->m_fields->m_builder;
             if (builder && builder->getIsBuilding())
             {
-                auto pd = new PlayerData();
-                pd->setPlayer(this);
+                // on the stack: this runs every physics step, a heap allocation was never freed
+                PlayerData pd;
+                pd.setPlayer(this);
 
-                auto trail = PlayerTrailData::fromPlayerData(*pd);
+                auto trail = PlayerTrailData::fromPlayerData(pd);
 
                 // jump indicators v3
                 if (m_isBird || m_isSwing)
