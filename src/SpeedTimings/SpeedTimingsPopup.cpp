@@ -139,8 +139,9 @@ bool SpeedTimingsPopup::init() {
     m_menu->addChild(nextBtn);
 
     m_pageLabel = CCLabelBMFont::create("", "goldFont.fnt");
-    m_pageLabel->setScale(.3f);
-    m_pageLabel->setPosition({size.width / 2.f, listY - listSize.height / 2.f - 6.f});
+    // under the next page arrow, the row below the list is full
+    m_pageLabel->setScale(.28f);
+    m_pageLabel->setPosition({size.width - 14.f, listY - 18.f});
     m_menu->addChild(m_pageLabel);
 
     // time input
@@ -253,7 +254,16 @@ void SpeedTimingsPopup::initPlayer(CCSize const& size) {
         m_sliderWidth = m_slider->m_groove->getContentSize().width * m_slider->m_groove->getScaleX();
     }
     // the default thumb is huge next to the bar
-    if (auto thumb = m_slider->getThumb()) thumb->setScale(.55f);
+    // scale only the thumb's images: scaling the thumb itself shifts where the slider places it
+    if (auto thumb = m_slider->getThumb()) {
+        auto thumbSize = thumb->getContentSize();
+        for (auto image : {thumb->getNormalImage(), thumb->getSelectedImage()}) {
+            if (!image) continue;
+            image->setScale(.55f);
+            image->setAnchorPoint({.5f, .5f});
+            image->setPosition(thumbSize / 2.f);
+        }
+    }
     if (!loaded) m_slider->setVisible(false);
 
     // ticks above the slider for every timing
@@ -416,7 +426,7 @@ void SpeedTimingsPopup::rebuildList() {
 
     int pageCount = std::max(1, ((int)m_timings.size() + ROWS_PER_PAGE - 1) / ROWS_PER_PAGE);
     m_page = std::clamp(m_page, 0, pageCount - 1);
-    m_pageLabel->setString(fmt::format("Page {}/{}", m_page + 1, pageCount).c_str());
+    m_pageLabel->setString(fmt::format("{}/{}", m_page + 1, pageCount).c_str());
     m_pageLabel->setVisible(pageCount > 1);
     m_emptyLabel->setVisible(m_timings.empty());
 
