@@ -43,6 +43,8 @@ jobs:
     permissions:
       contents: write
     needs: ['build']
+    # still package the platforms that built when one of them (e.g. a stuck macOS runner) fails
+    if: ${{ !cancelled() }}
 
     steps:
       - uses: geode-sdk/build-geode-mod/combine@main
