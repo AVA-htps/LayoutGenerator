@@ -8,7 +8,7 @@
 	},
 	"id": "profdragon.layoutgenerator",
 	"name": "Layout Generator",
-	"version": "v1.7.0",
+	"version": "v1.8.0",
 	"developer": "ProfDragon",
 	"description": "Procedurally generate Geometry Dash layouts",
 	"dependencies": {
@@ -154,6 +154,19 @@
 			"description": "Adds experimental variations to existing gameplay elements, such as late ring timings and jump pads while flying.",
 			"type": "bool",
 			"default": false
+		},
+		"layout-check": {
+			"name": "Check layout after generating",
+			"description": "When generating stops, scans the generated objects along the path the player took: spikes and blocks the player would hit (impossible spots), orbs/pads/portals that are never reached, portals that change nothing, duplicates and objects under the ground. Shows a report.",
+			"type": "bool",
+			"default": true
+		},
+		"layout-check-fix": {
+			"name": "Remove problems automatically",
+			"description": "If enabled, the layout check removes the problems it finds. If disabled, it only selects them in the editor.",
+			"enable-if": "layout-check",
+			"type": "bool",
+			"default": true
 		},
 		"debug-trail": {
 			"name": "Debug trail",

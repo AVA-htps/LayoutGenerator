@@ -3,6 +3,9 @@
 - Added custom speed portal timings: pick the second and the speed in a popup in the editor
 - Added a song player to the timings popup: seek slider, play/pause, time with milliseconds and a Mark button (Space plays/pauses, M marks)
 - Timings can now place gamemode, gravity and size portals too, not only speed portals (on top of the random ones, or replacing them with the "Forced" checkbox)
+- Added a layout check that runs when generating stops: removes spikes and blocks on the player's path, orbs/pads/portals that are never reached, portals that change nothing, duplicates and objects under the ground, and shows a report (can also only select them)
+- When the player dies while generating, what that attempt placed is removed and generated again instead of piling up
+- Generation no longer depends on fps, physics bypass / tps or speedhack: decisions are made at a fixed 60 per second of game time
 - Fixed crashes when the editor refuses to create an object
 
 

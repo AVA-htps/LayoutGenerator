@@ -67,6 +67,13 @@ struct PlayerTrailData
 
     const PoolObject *fish = nullptr;
 
+    // song time when this point was recorded, used to look back a fixed time instead of a
+    // number of entries (their count per second depends on fps and the physics tick rate)
+    float time = 0.f;
+
+    // inserted by fillSpiderTrail during a spider teleport, the player never really was here
+    bool filled = false;
+
     // constructor
 
     static PlayerTrailData fromPlayerData(const PlayerData &pd)

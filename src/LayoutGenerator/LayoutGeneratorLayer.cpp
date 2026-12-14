@@ -9,6 +9,10 @@
 #include "../SpeedTimings/SpeedTimingsPopup.hpp"
 #include <Geode/ui/Notification.hpp>
 
+// the generator makes its decisions at this rate of game time. every timer that counts "frames"
+// counts these ticks, so fps, physics bypass (tps) and speedhack no longer change the layout
+static constexpr float TICK = 1.f / 60.f;
+
 LayoutGeneratorLayer *LayoutGeneratorLayer::create()
 {
     auto ret = new LayoutGeneratorLayer();
@@ -64,6 +68,10 @@ void LayoutGeneratorLayer::reset()
     m_shouldTap = PoolTap::NO;
     m_shouldTapTimer = 0;
     m_tapBalance = 3.f; // don't make the player jump straight away
+    m_tickAccumulator = TICK;
+    m_placedInfo.clear();
+    m_attempt = 0;
+    m_failedAttemptObjectsRemoved = 0;
     loadSpeedTimings();
 }
 
@@ -184,8 +192,11 @@ void LayoutGeneratorLayer::buildStart()
     // for parsing guides:
     // use editor->m_levelSettings->m_guidelineString, split on ~0~
     reset();
+    // the credit is not part of any attempt, a restart must not remove it
+    m_attempt = -1;
     placeCreditText("made with", CCPoint{105.f, 300.f});
     placeCreditText("layout generator", CCPoint{105.f, 285.f});
+    m_attempt = 0;
     LevelEditorLayer::get()->m_editorUI->onPlaytest(nullptr);
 }
 
@@ -214,7 +225,9 @@ void LayoutGeneratorLayer::update(float dt)
         buildStop();
         return;
     }
-    pd->velScaled = CCPoint{pd->velUnscaled.x * 60.f * dt, pd->velUnscaled.y * 60.f * dt};
+    // velocity per generator tick. used to be per frame (velUnscaled * 60 * dt), which made
+    // objects closer to or further from the player depending on fps
+    pd->velScaled = CCPoint{pd->velUnscaled.x * 60.f * TICK, pd->velUnscaled.y * 60.f * TICK};
 
     // paused
     if (m_playerPosPauseCheck == pd->pos)
@@ -225,6 +238,8 @@ void LayoutGeneratorLayer::update(float dt)
     // speedhack can't make it drift away from the song
     const double levelTime = editor->m_gameState.m_levelTime;
     const bool hasLevelTime = levelTime > 0.0;
+    // game time that passed since the last frame
+    float gameDt = dt;
     if (hasLevelTime)
     {
         const float newSongTime = editor->m_levelSettings->m_songOffset + (float)levelTime;
@@ -233,6 +248,11 @@ void LayoutGeneratorLayer::update(float dt)
         // until the time catches up again
         if (newSongTime < m_songTime - .5f)
         {
+            // everything the dead attempt placed after the respawn point is generated again
+            m_attempt++;
+            removeFailedAttemptObjects(pd->pos.x);
+            m_tickAccumulator = TICK;
+
             const float spbNow = 60.f / mod->getSettingValue<float>("bpm");
             m_halfBeatCount = (int)((newSongTime + .133f) / spbNow * 2.f);
             m_speedTimingIndex = 0;
@@ -255,9 +275,18 @@ void LayoutGeneratorLayer::update(float dt)
             m_gamemodePortalY = 0.f;
             m_lastPlayerGamemode = PoolState::GAMEMODE_CUBE;
             m_canPlaceNextFrame = true;
+            gameDt = 0.f;
         }
+        else
+            gameDt = std::max(0.f, newSongTime - m_songTime);
         m_songTime = newSongTime;
         m_elapsedTime = m_songTime + .133f; // offset for better sync
+    }
+    else
+    {
+        // fallback: count frame times
+        m_elapsedTime += dt;
+        m_songTime += dt;
     }
 
     // trail
@@ -268,6 +297,7 @@ void LayoutGeneratorLayer::update(float dt)
 
         trail.boundsCeil = m_boundsCeil;
         trail.boundsFloor = m_boundsFloor;
+        trail.time = m_songTime;
 
         fillSpiderTrail(trail.pos);
 
@@ -291,6 +321,15 @@ void LayoutGeneratorLayer::update(float dt)
     // player isn't ready yet
     if (m_playerTrail.empty())
         return;
+
+    // decide at a fixed rate of game time instead of every frame: with a higher fps or another
+    // physics tick rate (physics bypass) the timers below used to run faster, which changed what
+    // got generated. at most one tick per frame, a lag spike doesn't place a burst of objects
+    m_tickAccumulator += gameDt;
+    if (m_tickAccumulator < TICK)
+        return;
+    m_tickAccumulator = std::min(m_tickAccumulator - TICK, TICK);
+    dt = TICK;
 
     // gamemode changed
     if (pd->gamemode != m_lastPlayerGamemode)
@@ -752,12 +791,6 @@ void LayoutGeneratorLayer::update(float dt)
     if (mod->getSettingValue<bool>("debug-trail") && fish)
         placeDebugTrailBar(pd->pos);
 
-    if (!hasLevelTime)
-    {
-        // fallback: count frame times
-        m_elapsedTime += dt;
-        m_songTime += dt;
-    }
     m_isClickingLastFrame = pd->isClicking();
     m_lastPlayerGamemode = pd->gamemode;
 }
@@ -769,6 +802,29 @@ GameObject *LayoutGeneratorLayer::createObject(int key, CCPoint position)
         if (auto object = editor->createObject(key, position, true))
         {
             m_placedObjectUniqueIds.insert(object->m_uniqueID);
+
+            // placeFish overrides this for orbs, pads, portals and blocks from the pool
+            PlacedInfo info;
+            info.attempt = m_attempt;
+            switch (key)
+            {
+            case ObjectId::SPIKE:
+                info.kind = PlacedKind::HAZARD;
+                break;
+            case ObjectId::BLOCK:
+            case ObjectId::BLOCK_LINE:
+            case ObjectId::S_BLOCK:
+                info.kind = PlacedKind::SOLID;
+                info.tags = PoolTag::BLOCK;
+                break;
+            case ObjectId::SPIDER_PAD:
+                info.kind = PlacedKind::INTERACT;
+                info.tags = PoolTag::PAD | PoolTag::SPIDER;
+                break;
+            default:
+                break;
+            }
+            m_placedInfo[object->m_uniqueID] = info;
             return object;
         }
     }
@@ -792,13 +848,19 @@ const PoolObject *LayoutGeneratorLayer::fishLegally(PlayerData *pd, float dt, in
     if (auto info = gamemodes::byState(pd->gamemode))
         currentGamemode = gamemodeSettings.get(info->portalId);
 
-    // at least 1, otherwise a lag spike (dt > 0.3s) reads past the end of the trail
-    const size_t blindScanBehind = dt > 0.f ? (size_t)std::max(1.f, .3f / dt) : 1;
+    // where the player was .3s ago. look it up by time: the trail has one entry per physics step,
+    // so a fixed number of entries means a different time span with another tps / physics bypass
     bool isBlind = false;
-    if (!mod->getSettingValue<bool>("use-player-clicks") &&
-        m_playerTrail.size() > blindScanBehind &&
-        pd->state & PoolState::NO_BOUNDS)
-        isBlind = abs(pd->pos.y - m_playerTrail[m_playerTrail.size() - blindScanBehind].pos.y) > 130.f;
+    if (!mod->getSettingValue<bool>("use-player-clicks") && pd->state & PoolState::NO_BOUNDS)
+    {
+        for (auto it = m_playerTrail.rbegin(); it != m_playerTrail.rend(); ++it)
+        {
+            if (it->filled || it->time > m_songTime - .3f)
+                continue;
+            isBlind = abs(pd->pos.y - it->pos.y) > 130.f;
+            break;
+        }
+    }
 
     return GameObjectPool::fish(
         [&](const PoolObject *fish)
@@ -1039,6 +1101,17 @@ bool LayoutGeneratorLayer::placeFish(PlayerData *pd, const PoolObject *fish, boo
                     primaryObj->setRotation(0.f);
                 }
                 primaryObj->customSetup();
+            }
+
+            // remember what it is for the layout check
+            {
+                auto &info = m_placedInfo[primaryObj->m_uniqueID];
+                info.tags = fish->tags;
+                if (fish->tags & (PoolTag::RING | PoolTag::PAD | PoolTag::PORTAL))
+                    info.kind = PlacedKind::INTERACT;
+                else if (fish->tags & PoolTag::BLOCK &&
+                         fish->objectId != ObjectId::SLOPE && fish->objectId != ObjectId::SLOPE_GENTLE)
+                    info.kind = PlacedKind::SOLID;
             }
 
             // every ring patch
@@ -1385,6 +1458,7 @@ void LayoutGeneratorLayer::fillSpiderTrail(CCPoint targetPos)
 
         PlayerTrailData spiderFillTrail(m_playerTrail.back());
         spiderFillTrail.pos = pos;
+        spiderFillTrail.filled = true;
         if (spiderFillTrail.state & PoolState::GROUNDED)
         {
             spiderFillTrail.state &= ~PoolState::GROUNDED;
@@ -1530,9 +1604,42 @@ void LayoutGeneratorLayer::onSpeedTimingsButton(CCObject*) {
     if (auto popup = SpeedTimingsPopup::create()) popup->show();
 }
 
+void LayoutGeneratorLayer::removeFailedAttemptObjects(float respawnX)
+{
+    auto editor = LevelEditorLayer::get();
+    std::vector<Ref<GameObject>> remove;
+    for (auto object : CCArrayExt<GameObject *>(editor->m_objects))
+    {
+        if (!object)
+            continue;
+        auto it = m_placedInfo.find(object->m_uniqueID);
+        if (it == m_placedInfo.end() || it->second.attempt < 0 || it->second.attempt >= m_attempt)
+            continue;
+        if (getObjectRect(object).getMaxX() < respawnX - 15.f)
+            continue;
+        remove.push_back(object);
+    }
+    for (auto &object : remove)
+    {
+        m_placedObjectUniqueIds.erase(object->m_uniqueID);
+        m_placedInfo.erase(object->m_uniqueID);
+        editor->removeObject(object, true);
+    }
+    m_failedAttemptObjectsRemoved += (int)remove.size();
+    log::info("playtest restarted at x {:.1f}, removed {} objects of the dead attempt", respawnX, remove.size());
+}
+
 void LayoutGeneratorLayer::playtestStopped()
 {
+    // also called after a normal playtest that wasn't generating
+    const bool wasBuilding = m_isBuilding;
     m_isBuilding = false;
+    if (!wasBuilding)
+        return;
+
+    std::vector<Ref<GameObject>> flagged;
+    if (Mod::get()->getSettingValue<bool>("layout-check"))
+        flagged = validateLayout();
 
     // add undo steps for creating and selecting the generated objects
     auto editor = LevelEditorLayer::get();
@@ -1549,6 +1656,19 @@ void LayoutGeneratorLayer::playtestStopped()
         editor->m_editorUI->updateButtons();
     }
 
+    // select what the layout check found but didn't remove, so it's easy to find
+    if (!flagged.empty())
+    {
+        auto select = CCArray::create();
+        for (auto &object : flagged)
+            select->addObject(object);
+        editor->m_editorUI->deselectAll();
+        editor->m_editorUI->selectObjects(select, true);
+        editor->m_editorUI->updateButtons();
+    }
+
     // just to be safe
     m_placedObjectUniqueIds.clear();
+    m_placedInfo.clear();
+    m_playerTrail.clear();
 }

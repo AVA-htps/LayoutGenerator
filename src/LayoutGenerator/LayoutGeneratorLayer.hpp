@@ -88,8 +88,28 @@ protected:
     // portals whose time has come but that couldn't be placed yet, at most one per category
     std::vector<int> m_pendingPortals;
 
-    // frames to wait before placing the next timed portal
+    // ticks to wait before placing the next timed portal
     int m_speedPortalCooldown = 0;
+
+    // the generator decides at a fixed rate of game time (see TICK), not once per frame, so the
+    // result doesn't depend on fps, physics bypass / tps or speedhack
+    float m_tickAccumulator = 0.f;
+
+    // what was placed, for the layout check after generating
+    enum class PlacedKind : uint8_t { DECO, SOLID, HAZARD, INTERACT };
+    struct PlacedInfo
+    {
+        int attempt = 0;
+        PlacedKind kind = PlacedKind::DECO;
+        int tags = 0;
+    };
+    std::unordered_map<int, PlacedInfo> m_placedInfo;
+
+    // playtest attempt, goes up every time the player dies and the playtest restarts
+    int m_attempt = 0;
+
+    // objects removed because they were left over from an attempt that died
+    int m_failedAttemptObjectsRemoved = 0;
 
 protected:
     bool init() override;
@@ -112,6 +132,15 @@ protected:
 
     // creates an object in the LevelEditorLayer and adds it to m_placedObjectUniqueIds
     GameObject *createObject(int key, CCPoint position);
+
+    // the player died and the playtest restarted at respawnX: remove what the dead attempt
+    // placed from there on, the new attempt generates that part again
+    void removeFailedAttemptObjects(float respawnX);
+
+    // scans the generated layout against the path the player took and fixes or marks
+    // impossible spots and extra objects (LayoutValidator.cpp). returns the objects that
+    // should be selected for the user to look at
+    std::vector<Ref<GameObject>> validateLayout();
 
     const PoolObject *fishLegally(PlayerData *pd, float dt, int excludeTags, int requireTap);
 
