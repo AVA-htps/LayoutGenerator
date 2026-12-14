@@ -3,7 +3,7 @@ name: Build Geode Mod
 on:
   workflow_dispatch:
   push:
-    branches: [gd-2.2081-speed-timings]
+    branches: [gd-2.2081-speed-timings, claude/project-thread-4g6v1k]
 
 jobs:
   build:
@@ -59,6 +59,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: speed-timings-build-${{ github.run_number }}
-          name: Speed timings build ${{ github.run_number }} (GD 2.2081)
+          name: Layout Generator build ${{ github.run_number }} (GD 2.2081, ${{ github.ref_name }})
           prerelease: true
           files: ${{ steps.build.outputs.build-output }}/*.geode

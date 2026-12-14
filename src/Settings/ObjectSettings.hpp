@@ -29,6 +29,8 @@ class ObjectSettingsNode : public SettingValueNodeV3<ObjectSettings> {
 
     static bool isWhitelistable(int objectId);
 
+    static std::vector<std::vector<int>> const& getLayout();
+
    public:
     static ObjectSettingsNode* create(std::shared_ptr<ObjectSettings> setting, float width);
 

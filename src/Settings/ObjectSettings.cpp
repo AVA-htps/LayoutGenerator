@@ -23,8 +23,8 @@ std::unordered_set<int> ObjectSettingsNode::objectIdWhitelistable = {};
 
 void ObjectSettingsNode::generateLayout(std::unordered_map<std::string, uint32_t> customObjects) {
     objectIdLayout = {
-        // gamemode, speed, size portals
-        {12, 13, 47, 111, 660, 745, 1331, 1933, 10, 11, 2926, 99, 101},
+        // gravity and size portals (gamemode portals have their own "Gamemodes" setting)
+        {10, 11, 2926, 99, 101},
         // speed portals and pads
         {200, 201, 202, 203, 1334, 35, 140, 1332, 67, 3005},
         // rings
@@ -43,6 +43,8 @@ void ObjectSettingsNode::generateLayout(std::unordered_map<std::string, uint32_t
         }
     }
 }
+
+std::vector<std::vector<int>> const& ObjectSettingsNode::getLayout() { return objectIdLayout; }
 
 bool ObjectSettingsNode::isWhitelistable(int objectId) {
     return objectIdWhitelistable.contains(objectId);

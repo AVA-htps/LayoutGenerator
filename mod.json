@@ -8,7 +8,7 @@
 	},
 	"id": "profdragon.layoutgenerator",
 	"name": "Layout Generator",
-	"version": "v1.5.0",
+	"version": "v1.6.0",
 	"developer": "ProfDragon",
 	"description": "Procedurally generate Geometry Dash layouts",
 	"dependencies": {
@@ -106,6 +106,12 @@
 				3004,
 				3005
 			]
+		},
+		"gamemodes": {
+			"name": "Gamemodes",
+			"description": "Tap a gamemode to choose if it is used, how often, and which orbs, pads and portals are never generated while you are in it. Icons use your selected icons.",
+			"type": "custom:gamemodes",
+			"default": {}
 		},
 		"spike-boundary-enabled": {
 			"name": "Spikes",

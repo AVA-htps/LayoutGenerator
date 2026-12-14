@@ -5,6 +5,7 @@
 #include "../PoolObject/PoolObject.hpp"
 #include "../PlayerObject.cpp"
 #include "../Settings/ObjectSettings.hpp"
+#include "../Gamemodes/GamemodeSettings.hpp"
 #include "../SpeedTimings/SpeedTimingsPopup.hpp"
 #include <Geode/ui/Notification.hpp>
 
@@ -707,6 +708,12 @@ const PoolObject *LayoutGeneratorLayer::fishLegally(PlayerData *pd, float dt, in
     auto mod = Mod::get();
     auto objectWhitelist = mod->getSettingValue<std::unordered_set<int>>("objects");
 
+    // per-gamemode settings of the gamemode the player is currently in
+    auto gamemodeSettings = mod->getSettingValue<GamemodeSettingsValue>("gamemodes");
+    GamemodeConfig currentGamemode;
+    if (auto info = gamemodes::byState(pd->gamemode))
+        currentGamemode = gamemodeSettings.get(info->portalId);
+
     const int blindScanBehind = (int)(.3f / dt);
     bool isBlind = false;
     if (!mod->getSettingValue<bool>("use-player-clicks") &&
@@ -733,6 +740,23 @@ const PoolObject *LayoutGeneratorLayer::fishLegally(PlayerData *pd, float dt, in
             if (ObjectSettingsNode::isWhitelistable(fish->objectId) &&
                 !objectWhitelist.contains(fish->objectId))
                 return 0.f;
+
+            // objects turned off for the current gamemode
+            if (fish->objectId > 0 && currentGamemode.excluded.contains(fish->objectId))
+                return 0.f;
+
+            // gamemode portals: turned off modes, portal chance and time in mode
+            float gamemodeWeight = 1.f;
+            if (fish->tags & PoolTag::GAMEMODE)
+            {
+                auto target = gamemodeSettings.get(fish->objectId);
+                if (!target.enabled)
+                    return 0.f;
+                gamemodeWeight = gamemodes::stepValue(target.chance) / gamemodes::stepValue(currentGamemode.stay);
+                // leave a turned off gamemode (e.g. the starting one) as soon as possible
+                if (!currentGamemode.enabled)
+                    gamemodeWeight *= 20.f;
+            }
 
             // !! important things to never do !!
 
@@ -830,7 +854,7 @@ const PoolObject *LayoutGeneratorLayer::fishLegally(PlayerData *pd, float dt, in
                 }
             }
 
-            return weight;
+            return weight * gamemodeWeight;
         });
 }
 
