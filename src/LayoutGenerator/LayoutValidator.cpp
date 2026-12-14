@@ -54,6 +54,30 @@ namespace
     }
 }
 
+// shows the report; when something was removed, a Restore button puts all of it back
+static void showReport(const char *title, const std::string &text, const std::string &removedSave)
+{
+    if (removedSave.empty())
+    {
+        FLAlertLayer::create(nullptr, title, text, "OK", nullptr, 400.f)->show();
+        return;
+    }
+    createQuickPopup(
+        title, text, "OK", "Restore",
+        400.f,
+        [removedSave](FLAlertLayer *, bool restore)
+        {
+            if (!restore)
+                return;
+            auto editor = LevelEditorLayer::get();
+            if (!editor)
+                return;
+            auto restored = editor->createObjectsFromString(removedSave, true, true);
+            log::info("restored {} objects", restored ? restored->count() : 0);
+            editor->m_editorUI->updateButtons();
+        });
+}
+
 std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
 {
     auto mod = Mod::get();
@@ -372,26 +396,215 @@ std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
                             "and that part was generated again.",
                             m_attempt, m_failedAttemptObjectsRemoved);
 
-    if (removedSave.empty())
-        FLAlertLayer::create(nullptr, "Layout check", text, "OK", nullptr, 400.f)->show();
-    else
-    {
-        // if the check removed something that was needed, one tap puts it all back
-        createQuickPopup(
-            "Layout check", text, "OK", "Restore",
-            400.f,
-            [removedSave](FLAlertLayer *, bool restore)
-            {
-                if (!restore)
-                    return;
-                auto editor = LevelEditorLayer::get();
-                if (!editor)
-                    return;
-                auto restored = editor->createObjectsFromString(removedSave, true, true);
-                log::info("layout check: restored {} objects", restored ? restored->count() : 0);
-                editor->m_editorUI->updateButtons();
-            });
-    }
+    showReport("Layout check", text, removedSave);
 
     return flagged;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cleanup button: checks any layout (generated or not, the selection or the whole level) for
+// objects that play no role in the gameplay. There is no recorded path here, so it only removes
+// what can never matter: exact duplicates, and orbs/pads/portals/spikes/blocks that the player
+// can never reach because they're completely inside a block or under the ground. Objects with
+// groups are skipped, a trigger could move them.
+
+namespace
+{
+    bool isInteractType(GameObjectType type)
+    {
+        switch ((int)type)
+        {
+        case 3: case 4: case 5: case 6: case 8: case 9: case 10: case 11: case 12: case 13:
+        case 14: case 15: case 16: case 17: case 18: case 19: case 23: case 24: case 26:
+        case 27: case 28: case 29: case 32: case 33: case 34: case 35: case 36: case 37:
+        case 38: case 41: case 42: case 43: case 44:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    bool isGameplayType(GameObjectType type)
+    {
+        return type == GameObjectType::Solid || type == GameObjectType::Hazard ||
+               type == GameObjectType::Slope || type == GameObjectType::Breakable || isInteractType(type);
+    }
+
+    std::vector<short> groupsOf(GameObject *object)
+    {
+        std::vector<short> groups;
+        if (object->m_groups)
+            for (int i = 0; i < object->m_groupCount && i < 10; i++)
+                groups.push_back((*object->m_groups)[i]);
+        std::sort(groups.begin(), groups.end());
+        return groups;
+    }
+
+    bool contains(const CCRect &outer, const CCRect &inner)
+    {
+        constexpr float tolerance = .5f;
+        return inner.getMinX() >= outer.getMinX() - tolerance && inner.getMaxX() <= outer.getMaxX() + tolerance &&
+               inner.getMinY() >= outer.getMinY() - tolerance && inner.getMaxY() <= outer.getMaxY() + tolerance;
+    }
+}
+
+void LayoutGeneratorLayer::onCleanupButton(CCObject *)
+{
+    if (m_isBuilding)
+        return;
+    auto editor = LevelEditorLayer::get();
+    auto ui = editor->m_editorUI;
+    const bool fix = Mod::get()->getSettingValue<bool>("layout-check-fix");
+
+    // the selection, or the whole level if nothing is selected
+    std::vector<Ref<GameObject>> objects;
+    bool onlySelection = false;
+    if (auto selected = ui->getSelectedObjects(); selected && selected->count() > 0)
+    {
+        onlySelection = true;
+        for (auto object : CCArrayExt<GameObject *>(selected))
+            if (object)
+                objects.push_back(object);
+    }
+    else
+    {
+        for (auto object : CCArrayExt<GameObject *>(editor->m_objects))
+            if (object)
+                objects.push_back(object);
+    }
+
+    std::unordered_set<GameObject *> problems;
+    int duplicates = 0;
+    int insideBlocks = 0;
+    int underGround = 0;
+
+    // exact duplicates: same object, position, rotation, flip, scale and groups. text and
+    // triggers are left alone, their content isn't compared
+    {
+        using Key = std::tuple<int, long, long, long, bool, bool, long, long, std::vector<short>>;
+        std::set<Key> seen;
+        for (auto &object : objects)
+        {
+            auto type = object->m_objectType;
+            if (!isGameplayType(type) && type != GameObjectType::Decoration)
+                continue;
+            if (object->m_objectID == ObjectId::TEXT)
+                continue;
+            if (!isInteractType(type) && typeinfo_cast<EffectGameObject *>(object.data()))
+                continue;
+            auto pos = object->getPosition();
+            Key key{object->m_objectID, std::lround(pos.x * 10.f), std::lround(pos.y * 10.f),
+                    std::lround(object->getRotation() * 10.f), object->m_isFlipX, object->m_isFlipY,
+                    std::lround(object->m_scaleX * 100.f), std::lround(object->m_scaleY * 100.f), groupsOf(object)};
+            if (!seen.insert(std::move(key)).second)
+            {
+                problems.insert(object.data());
+                duplicates++;
+            }
+        }
+    }
+
+    // blocks that don't move, in a grid so a big level doesn't take forever
+    constexpr float cell = 120.f;
+    auto cellOf = [&](float v) { return (int)std::floor(v / cell); };
+    std::unordered_map<long long, std::vector<std::pair<GameObject *, CCRect>>> solidGrid;
+    // the whole level, also blocks outside the selection can cover something
+    for (auto object : CCArrayExt<GameObject *>(editor->m_objects))
+    {
+        if (!object || object->m_objectType != GameObjectType::Solid || object->m_groupCount > 0)
+            continue;
+        if (problems.contains(object))
+            continue;
+        auto rect = getObjectRect(object);
+        if (rect.size.width < 1.f || rect.size.height < 1.f)
+            continue;
+        for (int cx = cellOf(rect.getMinX()); cx <= cellOf(rect.getMaxX()); cx++)
+            for (int cy = cellOf(rect.getMinY()); cy <= cellOf(rect.getMaxY()); cy++)
+                solidGrid[((long long)cx << 32) ^ (unsigned int)cy].push_back({object, rect});
+    }
+
+    for (auto &ref : objects)
+    {
+        GameObject *object = ref;
+        if (problems.contains(object) || object->m_groupCount > 0)
+            continue;
+        auto type = object->m_objectType;
+        if (!isGameplayType(type))
+            continue;
+        auto rect = getObjectRect(object);
+
+        // under the ground: the player never goes below it
+        if (rect.getMaxY() <= 90.f)
+        {
+            problems.insert(object);
+            underGround++;
+            continue;
+        }
+
+        // completely inside a block that doesn't move. for two blocks of the same size only the
+        // one behind (placed earlier) counts as hidden
+        bool hidden = false;
+        auto cx = cellOf(rect.getMidX());
+        auto cy = cellOf(rect.getMidY());
+        auto it = solidGrid.find(((long long)cx << 32) ^ (unsigned int)cy);
+        if (it != solidGrid.end())
+        {
+            for (auto &[solid, solidRect] : it->second)
+            {
+                if (solid == object || problems.contains(solid) || !contains(solidRect, rect))
+                    continue;
+                if (type == GameObjectType::Solid && contains(rect, solidRect) &&
+                    object->m_uniqueID > solid->m_uniqueID)
+                    continue;
+                hidden = true;
+                break;
+            }
+        }
+        if (hidden)
+        {
+            problems.insert(object);
+            insideBlocks++;
+        }
+    }
+
+    std::string text = fmt::format("Checked <cg>{}</c> objects{}.\n", objects.size(),
+                                   onlySelection ? " (selection)" : "");
+    if (problems.empty())
+    {
+        text += "Nothing to clean up.";
+        showReport("Cleanup", text, "");
+        return;
+    }
+    text += fix ? "<cg>Removed:</c>\n" : "<co>Found (selected):</c>\n";
+    if (duplicates)
+        text += fmt::format("<cy>{}</c> duplicate objects\n", duplicates);
+    if (insideBlocks)
+        text += fmt::format("<cy>{}</c> objects hidden inside blocks (can't be reached)\n", insideBlocks);
+    if (underGround)
+        text += fmt::format("<cy>{}</c> gameplay objects under the ground\n", underGround);
+
+    std::string removedSave;
+    if (fix)
+    {
+        ui->deselectAll();
+        for (auto object : problems)
+        {
+            std::string save = object->getSaveString(editor);
+            if (!save.empty())
+                removedSave += save + ";";
+        }
+        for (auto object : problems)
+            editor->removeObject(object, true);
+    }
+    else
+    {
+        auto select = CCArray::create();
+        for (auto object : problems)
+            select->addObject(object);
+        ui->deselectAll();
+        ui->selectObjects(select, true);
+    }
+    ui->updateButtons();
+    log::info("cleanup: {} duplicates, {} inside blocks, {} under ground", duplicates, insideBlocks, underGround);
+    showReport("Cleanup", text, removedSave);
 }

@@ -202,5 +202,8 @@ public:
 
     void onSpeedTimingsButton(CCObject *);
 
+    // checks the selection or the whole level for duplicates and objects that can't matter
+    void onCleanupButton(CCObject *);
+
     void playtestStopped();
 };

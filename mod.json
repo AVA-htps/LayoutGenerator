@@ -163,8 +163,7 @@
 		},
 		"layout-check-fix": {
 			"name": "Remove problems automatically",
-			"description": "If enabled, the layout check removes the problems it finds. If disabled, it only selects them in the editor.",
-			"enable-if": "layout-check",
+			"description": "If enabled, the layout check and the cleanup button (checkmark in the editor) remove the problems they find, with a Restore button in the report. If disabled, they only select them in the editor.",
 			"type": "bool",
 			"default": true
 		},
