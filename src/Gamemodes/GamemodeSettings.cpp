@@ -122,7 +122,7 @@ SettingNodeV3* GamemodeSettings::createNode(float width) {
 CCNode* createGamemodeIcon(gamemodes::Info const& info, float size) {
     auto gm = GameManager::sharedState();
 
-    auto container = CCNode::create();
+    auto container = CCNodeRGBA::create();
     container->setContentSize({size, size});
     container->setAnchorPoint({.5f, .5f});
     container->setCascadeOpacityEnabled(true);
