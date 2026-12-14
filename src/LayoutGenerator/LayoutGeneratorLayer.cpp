@@ -106,16 +106,18 @@ void LayoutGeneratorLayer::loadSpeedTimings() {
     auto result = speed_timings::parse(mod->getSettingValue<std::string>("speed-timings"));
     m_speedTimings = result.timings;
 
-    // a kind of portal is only placed by the timings once at least one timing of it is set
+    // speed portals are only placed by the timings once a speed timing is set. other kinds
+    // only when "forced timings" is on, otherwise they are added on top of the random ones
+    const bool forced = mod->getSettingValue<bool>("timings-forced");
     for (auto& timing : m_speedTimings) {
         log::info("custom portal timing: {}s -> {}", timing.time, speed_timings::toString(timing.objectId));
         auto info = speed_timings::portalById(timing.objectId);
         if (!info) continue;
         switch (info->category) {
             case speed_timings::Category::SPEED: m_useCustomSpeedTimings = true; break;
-            case speed_timings::Category::GAMEMODE: m_timedGamemodes = true; break;
-            case speed_timings::Category::GRAVITY: m_timedGravity = true; break;
-            case speed_timings::Category::SIZE: m_timedSize = true; break;
+            case speed_timings::Category::GAMEMODE: m_timedGamemodes = forced; break;
+            case speed_timings::Category::GRAVITY: m_timedGravity = forced; break;
+            case speed_timings::Category::SIZE: m_timedSize = forced; break;
         }
     }
 
@@ -443,9 +445,11 @@ void LayoutGeneratorLayer::update(float dt)
             excludeTags |= PoolTag::GAMEMODE | PoolTag::SPEED | PoolTag::SIZE_;
 
         // speed is controlled by the custom timings. gamemode, gravity and size timings are
-        // placed on top of the usual random portals
+        // placed on top of the usual random portals, unless "forced timings" is on
         if (m_useCustomSpeedTimings)
             excludeTags |= PoolTag::SPEED;
+        if (m_timedGamemodes)
+            excludeTags |= PoolTag::GAMEMODE;
 
         // experimental gameplay
         if (!mod->getSettingValue<bool>("experimental-gameplay"))
@@ -814,6 +818,11 @@ const PoolObject *LayoutGeneratorLayer::fishLegally(PlayerData *pd, float dt, in
             // object id whitelist
             if (ObjectSettingsNode::isWhitelistable(fish->objectId) &&
                 !objectWhitelist.contains(fish->objectId))
+                return 0.f;
+
+            // forced timings: gravity and size portals only come from the timings
+            if (fish->tags & PoolTag::PORTAL &&
+                ((m_timedGravity && fish->tags & PoolTag::GRAVITY) || (m_timedSize && fish->tags & PoolTag::SIZE_)))
                 return 0.f;
 
             // objects turned off for the current gamemode

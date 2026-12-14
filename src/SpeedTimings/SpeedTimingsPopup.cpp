@@ -157,16 +157,30 @@ bool SpeedTimingsPopup::init() {
     m_menu->addChild(m_selectedLabel);
     updatePortalButtons();
 
+    // forced mode: timed gamemode, gravity and size portals replace the random ones
+    auto forcedToggle = CCMenuItemExt::createTogglerWithStandardSprites(.5f, [](auto) {
+        auto mod = Mod::get();
+        mod->setSettingValue<bool>("timings-forced", !mod->getSettingValue<bool>("timings-forced"));
+    });
+    forcedToggle->toggle(Mod::get()->getSettingValue<bool>("timings-forced"));
+    forcedToggle->setPosition({size.width - 128.f, 24.f});
+    m_menu->addChild(forcedToggle);
+    auto forcedLabel = CCLabelBMFont::create("Forced:\nno random\nportals", "bigFont.fnt");
+    forcedLabel->setScale(.22f);
+    forcedLabel->setAnchorPoint({0.f, .5f});
+    forcedLabel->setPosition({size.width - 114.f, 24.f});
+    m_menu->addChild(forcedLabel);
+
     // add / clear buttons
     auto addBtn = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Add", "goldFont.fnt", "GJ_button_01.png", .8f), [this](auto) { onAdd(); });
-    addBtn->setPosition({size.width / 2.f + 60.f, 24.f});
+    addBtn->setPosition({size.width / 2.f + 20.f, 24.f});
     m_menu->addChild(addBtn);
 
     auto clearBtn = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Clear all", "goldFont.fnt", "GJ_button_06.png", .8f),
         [this](auto) { onClearAll(); });
-    clearBtn->setPosition({size.width / 2.f - 60.f, 24.f});
+    clearBtn->setPosition({size.width / 2.f - 90.f, 24.f});
     m_menu->addChild(clearBtn);
 
     rebuildList();
