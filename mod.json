@@ -157,7 +157,7 @@
 		},
 		"layout-check": {
 			"name": "Check layout after generating",
-			"description": "When generating stops, scans the generated objects along the path the player took: spikes and blocks the player would hit (impossible spots), orbs/pads/portals that are never reached, portals that change nothing, duplicates and objects under the ground. Shows a report.",
+			"description": "When generating stops, scans the generated objects along the path the player took: spikes the player would hit (impossible spots), orbs/pads/portals that were never used and are away from the path, portals that change nothing, duplicates and objects under the ground. Shows a report with a Restore button that puts back everything it removed.",
 			"type": "bool",
 			"default": true
 		},

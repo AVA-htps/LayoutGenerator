@@ -29,6 +29,10 @@ class $modify(MyLevelEditorLayer, LevelEditorLayer)
 
     void onStopPlaytest()
     {
+        // the objects still know which of them the player used, the original resets that
+        if (auto builder = m_fields->m_builder)
+            builder->capturePlaytestState();
+
         LevelEditorLayer::onStopPlaytest();
 
         if (auto builder = m_fields->m_builder)

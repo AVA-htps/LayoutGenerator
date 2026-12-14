@@ -72,6 +72,8 @@ void LayoutGeneratorLayer::reset()
     m_placedInfo.clear();
     m_attempt = 0;
     m_failedAttemptObjectsRemoved = 0;
+    m_activatedIds.clear();
+    m_gamemodeStartTime = m_songTime;
     loadSpeedTimings();
 }
 
@@ -275,6 +277,7 @@ void LayoutGeneratorLayer::update(float dt)
             m_gamemodePortalY = 0.f;
             m_lastPlayerGamemode = PoolState::GAMEMODE_CUBE;
             m_canPlaceNextFrame = true;
+            m_gamemodeStartTime = newSongTime;
             gameDt = 0.f;
         }
         else
@@ -336,6 +339,7 @@ void LayoutGeneratorLayer::update(float dt)
     {
         m_gamemodePortalY = pd->player->m_lastPortalPos.y;
         m_hasTappedThisGamemode = false;
+        m_gamemodeStartTime = m_songTime;
     }
 
     // calculate bounds
@@ -926,6 +930,12 @@ const PoolObject *LayoutGeneratorLayer::fishLegally(PlayerData *pd, float dt, in
             if (!m_hasTappedThisGamemode && fish->tags & PoolTag::GAMEMODE)
                 return 0.f;
 
+            // a gamemode that only lasts a moment can't really be played: stay in it for at
+            // least a second (a turned off gamemode, e.g. the starting one, may be left sooner)
+            if (fish->tags & PoolTag::GAMEMODE && currentGamemode.enabled &&
+                m_songTime - m_gamemodeStartTime < 1.f)
+                return 0.f;
+
             // tap balance
             float weight = 1.f;
             if (m_tapBalance < 0 && fish->tap & (PoolTap::NO | PoolTap::ANY))
@@ -1492,8 +1502,9 @@ GameObject *LayoutGeneratorLayer::getObjectNearPoint(CCPoint point, float radius
     auto editor = LevelEditorLayer::get();
     auto length = editor->m_objects->count();
 
-    // only iterate over the most recent objects for efficiency
-    for (int i = (int)length - 1; i >= std::max(0, (int)length - 100); i--)
+    // only iterate over the most recent objects for efficiency. jump indicators and the debug
+    // trail add a lot of objects, with only 100 the spike dedup often missed spikes
+    for (int i = (int)length - 1; i >= std::max(0, (int)length - 400); i--)
     {
         GameObject *obj = static_cast<GameObject *>(editor->m_objects->objectAtIndex(i));
         if (obj == nullptr)
@@ -1528,6 +1539,23 @@ CCRect LayoutGeneratorLayer::getObjectRect(GameObject *obj)
     else
     {
         return obj->m_objectRect;
+    }
+}
+
+void LayoutGeneratorLayer::capturePlaytestState()
+{
+    if (!m_isBuilding)
+        return;
+    m_activatedIds.clear();
+    for (auto object : CCArrayExt<GameObject *>(LevelEditorLayer::get()->m_objects))
+    {
+        if (!object)
+            continue;
+        auto it = m_placedInfo.find(object->m_uniqueID);
+        if (it == m_placedInfo.end() || it->second.kind != PlacedKind::INTERACT)
+            continue;
+        if (object->hasBeenActivated())
+            m_activatedIds.insert(object->m_uniqueID);
     }
 }
 

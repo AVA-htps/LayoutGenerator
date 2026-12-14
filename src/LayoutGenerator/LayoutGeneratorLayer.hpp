@@ -111,6 +111,13 @@ protected:
     // objects removed because they were left over from an attempt that died
     int m_failedAttemptObjectsRemoved = 0;
 
+    // orbs, pads and portals the game itself says the player used in the last attempt, read
+    // right before the playtest stops (the editor resets them after that)
+    std::unordered_set<int> m_activatedIds;
+
+    // song time when the player entered the current gamemode
+    float m_gamemodeStartTime = 0.f;
+
 protected:
     bool init() override;
 
@@ -185,6 +192,9 @@ protected:
 
 public:
     bool getIsBuilding();
+
+    // called right before the editor stops the playtest
+    void capturePlaytestState();
 
     void onBuildButton(CCObject *);
 

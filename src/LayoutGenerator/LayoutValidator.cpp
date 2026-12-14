@@ -20,6 +20,8 @@ namespace
         CCSize size;
         int state = 0;
         bool isClicking = false;
+        // filled in between two recorded physics steps
+        bool interpolated = false;
     };
 
     CCRect playerRect(const PathSample &sample, float scale = 1.f, float inset = 0.f)
@@ -86,6 +88,7 @@ std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
                     mid.size = prev->rectSize;
                     mid.state = prev->state;
                     mid.isClicking = prev->isClicking;
+                    mid.interpolated = true;
                     path.push_back(mid);
                 }
             }
@@ -126,7 +129,6 @@ std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
     }
 
     int hazardsOnPath = 0;
-    int blocksOnPath = 0;
     int unusedInteract = 0;
     int uselessPortals = 0;
     int duplicates = 0;
@@ -134,6 +136,10 @@ std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
     int leftovers = 0;
     int untappedOrbs = 0;
     int fastPortalChains = 0;
+
+    // whether the game's "used" flag works here: if nothing at all reports being used, the
+    // flag can't be trusted and nothing is removed for being unused
+    bool activationKnown = !m_activatedIds.empty();
 
     std::unordered_set<int> toRemove;
     std::vector<Ref<GameObject>> flagged;
@@ -194,9 +200,11 @@ std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
         {
             // a spike the player's hitbox goes through: placed behind the player, but on its path.
             // impossible to pass when playing it for real
+            // only recorded positions, and the hitbox a bit smaller, so rounding can't make a
+            // spike that the player only grazes count as being on the path
             for (auto it = begin; it != end; ++it)
             {
-                if (overlaps(playerRect(*it, 1.f, 1.f), rect))
+                if (!it->interpolated && overlaps(playerRect(*it, 1.f, 2.f), rect))
                 {
                     problem(entry, hazardsOnPath, true);
                     break;
@@ -204,21 +212,9 @@ std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
             }
             break;
         }
-        case PlacedKind::SOLID:
-        {
-            // the player's inner hitbox inside a block means crashing into it. landing on or
-            // sliding along a block never gets the center of the player into it
-            for (auto it = begin; it != end; ++it)
-            {
-                float scale = it->state & PoolState::GAMEMODE_WAVE ? .8f : .3f;
-                if (overlaps(playerRect(*it, scale), rect))
-                {
-                    problem(entry, blocksOnPath, true);
-                    break;
-                }
-            }
-            break;
-        }
+        // blocks aren't checked: the player went through this attempt without dying, so a
+        // block "inside" the path can only be a measuring error (the first version of the check
+        // removed blocks the player was landing on or teleporting from this way)
         case PlacedKind::INTERACT:
         {
             const CCRect touchRect(rect.getMinX() - 2.f, rect.getMinY() - 2.f,
@@ -250,26 +246,34 @@ std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
                     clicked = it->isClicking;
             }
 
-            if (!touched)
-            {
-                // an orb, pad or portal the player never reaches does nothing in this run, but
-                // could be hit by accident when playing and send the player off the path
-                problem(entry, unusedInteract, true);
-                break;
-            }
+            const bool activated = m_activatedIds.contains(entry.object->m_uniqueID);
 
-            if (entry.info.tags & PoolTag::RING && !clicked)
+            // the game itself says it was used: always part of the gameplay. a spider pad or orb
+            // teleports the player in the same physics step it's hit in, so the recorded path
+            // often never overlaps it, that's why the game's own flag comes first
+            if (!activated)
             {
-                // passed through without clicking: a fake orb. not removed, it may be wanted
-                untappedOrbs++;
-                flagged.push_back(entry.object);
+                if (touched || !activationKnown)
+                {
+                    // passed through an orb without clicking (a fake orb), or the game couldn't
+                    // tell what was used: only selected, never removed
+                    if (entry.info.tags & PoolTag::RING)
+                    {
+                        untappedOrbs++;
+                        flagged.push_back(entry.object);
+                    }
+                    break;
+                }
+                // never used and nowhere near the path: does nothing in this run, but could be
+                // hit by accident when playing and send the player off the path
+                problem(entry, unusedInteract, true);
                 break;
             }
 
             if (entry.info.tags & PoolTag::PORTAL)
             {
                 int mask = portalStateMask(entry.info.tags);
-                if (mask && stateBefore & mask && stateAfter & mask &&
+                if (mask && touched && stateBefore & mask && stateAfter & mask &&
                     (stateBefore & mask) == (stateAfter & mask))
                 {
                     // e.g. a ship portal while already a ship: changes nothing for the player, but
@@ -304,11 +308,18 @@ std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
         }
     }
 
-    // remove
+    // remove, but keep what was removed so the report can put it back
+    std::string removedSave;
     for (auto &entry : entries)
     {
         if (!toRemove.contains(entry.object->m_uniqueID))
             continue;
+        std::string save = entry.object->getSaveString(editor);
+        if (!save.empty())
+        {
+            removedSave += save;
+            removedSave += ";";
+        }
         m_placedObjectUniqueIds.erase(entry.object->m_uniqueID);
         m_placedInfo.erase(entry.object->m_uniqueID);
         editor->removeObject(entry.object, true);
@@ -321,13 +332,12 @@ std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
             lines.push_back(fmt::format("<cy>{}</c> {}", count, text));
     };
     line(hazardsOnPath, "spikes on the player's path (impossible)");
-    line(blocksOnPath, "blocks the player crashes into (impossible)");
-    line(uselessPortals, "portals that change nothing");
-    line(unusedInteract, "orbs, pads or portals never reached");
+        line(uselessPortals, "portals that change nothing");
+    line(unusedInteract, "orbs, pads or portals never used and away from the path");
     line(duplicates, "duplicate objects");
     line(underGround, "objects hidden under the ground");
     line(leftovers, "objects left from attempts that died");
-    const int fixable = hazardsOnPath + blocksOnPath + uselessPortals + unusedInteract + duplicates + underGround + leftovers;
+    const int fixable = hazardsOnPath + uselessPortals + unusedInteract + duplicates + underGround + leftovers;
 
     std::vector<std::string> marks;
     if (untappedOrbs > 0)
@@ -362,7 +372,26 @@ std::vector<Ref<GameObject>> LayoutGeneratorLayer::validateLayout()
                             "and that part was generated again.",
                             m_attempt, m_failedAttemptObjectsRemoved);
 
-    FLAlertLayer::create(nullptr, "Layout check", text, "OK", nullptr, 400.f)->show();
+    if (removedSave.empty())
+        FLAlertLayer::create(nullptr, "Layout check", text, "OK", nullptr, 400.f)->show();
+    else
+    {
+        // if the check removed something that was needed, one tap puts it all back
+        createQuickPopup(
+            "Layout check", text, "OK", "Restore",
+            400.f,
+            [removedSave](FLAlertLayer *, bool restore)
+            {
+                if (!restore)
+                    return;
+                auto editor = LevelEditorLayer::get();
+                if (!editor)
+                    return;
+                auto restored = editor->createObjectsFromString(removedSave, true, true);
+                log::info("layout check: restored {} objects", restored ? restored->count() : 0);
+                editor->m_editorUI->updateButtons();
+            });
+    }
 
     return flagged;
 }
