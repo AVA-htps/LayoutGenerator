@@ -26,6 +26,37 @@ CCNode* createPortalSprite(int objectId) {
     } else if (auto toolbox = ObjectToolbox::sharedState()) {
         auto frame = toolbox->intKeyToFrame(objectId);
         if (frame && !std::string_view(frame).empty()) {
+            // portals are drawn in two halves, the object frame is only the back half
+            std::string name = frame;
+            std::string front;
+            if (auto pos = name.find("_back_"); pos != std::string::npos) {
+                front = name;
+                front.replace(pos, 6, "_front_");
+            } else if (auto pos = name.find("_front_"); pos != std::string::npos) {
+                front = name;
+                name.replace(pos, 7, "_back_");
+            }
+            if (!front.empty()) {
+                if (CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(name.c_str()) &&
+                    CCSpriteFrameCache::sharedSpriteFrameCache()->spriteFrameByName(front.c_str())) {
+                    auto node = CCNodeRGBA::create();
+                    node->setCascadeColorEnabled(true);
+                    node->setCascadeOpacityEnabled(true);
+                    auto back = CCSprite::createWithSpriteFrameName(name.c_str());
+                    auto frontSpr = CCSprite::createWithSpriteFrameName(front.c_str());
+                    if (back && frontSpr) {
+                        CCSize sz{std::max(back->getContentWidth(), frontSpr->getContentWidth()),
+                                  std::max(back->getContentHeight(), frontSpr->getContentHeight())};
+                        node->setContentSize(sz);
+                        node->setAnchorPoint({.5f, .5f});
+                        back->setPosition(sz / 2.f);
+                        frontSpr->setPosition(sz / 2.f);
+                        node->addChild(back);
+                        node->addChild(frontSpr);
+                        return node;
+                    }
+                }
+            }
             if (auto spr = GameObject::createWithSpriteFrameName(frame)) return spr;
         }
     }
@@ -55,7 +86,7 @@ SpeedTimingsPopup::~SpeedTimingsPopup() {
 }
 
 bool SpeedTimingsPopup::init() {
-    const CCSize size{440.f, 330.f};
+    const CCSize size{390.f, 280.f};
     if (!Popup::init(size.width, size.height)) return false;
     setTitle("Portal Timings");
 
@@ -70,8 +101,8 @@ bool SpeedTimingsPopup::init() {
     initPlayer(size);
 
     // list of timings
-    const float listY = 166.f;
-    const CCSize listSize{380.f, 100.f};
+    const float listY = 132.f;
+    const CCSize listSize{340.f, 84.f};
     auto listBg = NineSlice::create("square02b_001.png", {0, 0, 80, 80});
     listBg->setColor({0, 0, 0});
     listBg->setOpacity(75);
@@ -95,47 +126,48 @@ bool SpeedTimingsPopup::init() {
 
     // page arrows
     auto prevSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-    prevSpr->setScale(.45f);
+    prevSpr->setScale(.38f);
     auto prevBtn = CCMenuItemExt::createSpriteExtra(prevSpr, [this](auto) { onPage(-1); });
-    prevBtn->setPosition({14.f, listY});
+    prevBtn->setPosition({12.f, listY});
     m_menu->addChild(prevBtn);
 
     auto nextSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
     nextSpr->setFlipX(true);
-    nextSpr->setScale(.45f);
+    nextSpr->setScale(.38f);
     auto nextBtn = CCMenuItemExt::createSpriteExtra(nextSpr, [this](auto) { onPage(1); });
-    nextBtn->setPosition({size.width - 14.f, listY});
+    nextBtn->setPosition({size.width - 12.f, listY});
     m_menu->addChild(nextBtn);
 
     m_pageLabel = CCLabelBMFont::create("", "goldFont.fnt");
-    m_pageLabel->setScale(.35f);
-    m_pageLabel->setPosition({size.width / 2.f, listY - listSize.height / 2.f - 7.f});
+    m_pageLabel->setScale(.3f);
+    m_pageLabel->setPosition({size.width / 2.f, listY - listSize.height / 2.f - 6.f});
     m_menu->addChild(m_pageLabel);
 
     // time input
-    const float inputY = 92.f;
+    const float inputY = 74.f;
     auto timeLabel = CCLabelBMFont::create("Second:", "goldFont.fnt");
-    timeLabel->setScale(.5f);
-    timeLabel->setPosition({40.f, inputY});
+    timeLabel->setScale(.4f);
+    timeLabel->setPosition({30.f, inputY});
     m_menu->addChild(timeLabel);
 
-    m_timeInput = geode::TextInput::create(85.f, "15.5");
+    m_timeInput = geode::TextInput::create(64.f, "15.5");
     m_timeInput->setFilter("0123456789.:");
-    m_timeInput->setPosition({118.f, inputY});
+    m_timeInput->setScale(.8f);
+    m_timeInput->setPosition({90.f, inputY});
     m_menu->addChild(m_timeInput);
 
     // portal selection: speed, gravity and size next to the input, gamemodes below
-    float x = 185.f;
+    float x = 140.f;
     float y = inputY;
     int index = 0;
     for (auto& portal : st::allPortals()) {
         if (portal.category == st::Category::GAMEMODE && y == inputY) {
-            y = inputY - 32.f;
-            x = 150.f;
+            y = inputY - 26.f;
+            x = 140.f;
         }
         auto objectId = portal.objectId;
         auto spr = createPortalSprite(objectId);
-        fitPortal(spr, objectId, 26.f);
+        fitPortal(spr, objectId, 20.f);
         auto btn = CCMenuItemExt::createSpriteExtra(spr, [this, objectId](auto) {
             m_selectedPortal = objectId;
             updatePortalButtons();
@@ -143,45 +175,54 @@ bool SpeedTimingsPopup::init() {
         btn->setPosition({x, y});
         m_menu->addChild(btn);
         m_portalButtons.push_back({objectId, btn});
-        x += portal.category == st::Category::GAMEMODE ? 32.f : 28.f;
+        x += portal.category == st::Category::GAMEMODE ? 27.f : 23.f;
         // a small gap between the groups
         auto next = index + 1 < (int)st::allPortals().size() ? &st::allPortals()[index + 1] : nullptr;
-        if (next && next->category != portal.category && next->category != st::Category::GAMEMODE) x += 6.f;
+        if (next && next->category != portal.category && next->category != st::Category::GAMEMODE) x += 5.f;
         index++;
     }
 
     m_selectedLabel = CCLabelBMFont::create("", "bigFont.fnt");
-    m_selectedLabel->setScale(.3f);
+    m_selectedLabel->setScale(.26f);
     m_selectedLabel->setAnchorPoint({0.f, .5f});
-    m_selectedLabel->setPosition({16.f, inputY - 32.f});
+    m_selectedLabel->setPosition({14.f, inputY - 26.f});
     m_menu->addChild(m_selectedLabel);
     updatePortalButtons();
 
     // forced mode: timed gamemode, gravity and size portals replace the random ones
-    auto forcedToggle = CCMenuItemExt::createTogglerWithStandardSprites(.5f, [](auto) {
+    auto forcedToggle = CCMenuItemExt::createTogglerWithStandardSprites(.42f, [](auto) {
         auto mod = Mod::get();
         mod->setSettingValue<bool>("timings-forced", !mod->getSettingValue<bool>("timings-forced"));
     });
     forcedToggle->toggle(Mod::get()->getSettingValue<bool>("timings-forced"));
-    forcedToggle->setPosition({size.width - 128.f, 24.f});
+    forcedToggle->setPosition({size.width - 92.f, 21.f});
     m_menu->addChild(forcedToggle);
     auto forcedLabel = CCLabelBMFont::create("Forced:\nno random\nportals", "bigFont.fnt");
-    forcedLabel->setScale(.22f);
+    forcedLabel->setScale(.2f);
     forcedLabel->setAnchorPoint({0.f, .5f});
-    forcedLabel->setPosition({size.width - 114.f, 24.f});
+    forcedLabel->setPosition({size.width - 80.f, 21.f});
     m_menu->addChild(forcedLabel);
 
     // add / clear buttons
     auto addBtn = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Add", "goldFont.fnt", "GJ_button_01.png", .8f), [this](auto) { onAdd(); });
-    addBtn->setPosition({size.width / 2.f + 20.f, 24.f});
+    addBtn->setScale(.75f);
+    addBtn->m_baseScale = .75f;
+    addBtn->setPosition({size.width / 2.f + 10.f, 21.f});
     m_menu->addChild(addBtn);
 
     auto clearBtn = CCMenuItemExt::createSpriteExtra(
         ButtonSprite::create("Clear all", "goldFont.fnt", "GJ_button_06.png", .8f),
         [this](auto) { onClearAll(); });
-    clearBtn->setPosition({size.width / 2.f - 90.f, 24.f});
+    clearBtn->setScale(.75f);
+    clearBtn->m_baseScale = .75f;
+    clearBtn->setPosition({size.width / 2.f - 80.f, 21.f});
     m_menu->addChild(clearBtn);
+
+    // shrink the whole popup if the screen is smaller than it (e.g. 16:10 or 4:3 screens)
+    auto win = CCDirector::sharedDirector()->getWinSize();
+    float fit = std::min({1.f, (win.width - 16.f) / size.width, (win.height - 12.f) / size.height});
+    if (fit < 1.f) m_mainLayer->setScale(fit);
 
     rebuildList();
     scheduleUpdate();
@@ -189,28 +230,30 @@ bool SpeedTimingsPopup::init() {
 }
 
 void SpeedTimingsPopup::initPlayer(CCSize const& size) {
-    const float sliderY = 266.f;
-    const float controlsY = 240.f;
+    const float sliderY = 222.f;
+    const float controlsY = 200.f;
 
     bool loaded = m_player.loadEditorSong();
 
     m_songLabel = CCLabelBMFont::create(
         loaded ? m_player.getName().c_str() : "Song not found. Download the level's song first.",
         "chatFont.fnt");
-    m_songLabel->setPosition({size.width / 2.f, 289.f});
-    m_songLabel->limitLabelWidth(360.f, .6f, .1f);
+    m_songLabel->setPosition({size.width / 2.f, 241.f});
+    m_songLabel->limitLabelWidth(320.f, .5f, .1f);
     if (!loaded) m_songLabel->setColor({255, 120, 120});
     m_menu->addChild(m_songLabel);
 
     // seek slider
-    m_slider = Slider::create(this, menu_selector(SpeedTimingsPopup::onSlider), 1.2f);
+    m_slider = Slider::create(this, menu_selector(SpeedTimingsPopup::onSlider), 1.f);
     m_slider->setPosition({size.width / 2.f, sliderY});
     m_slider->setValue(0.f);
     m_mainLayer->addChild(m_slider);
-    m_sliderWidth = 200.f * 1.2f;
+    m_sliderWidth = 200.f;
     if (m_slider->m_groove) {
         m_sliderWidth = m_slider->m_groove->getContentSize().width * m_slider->m_groove->getScaleX();
     }
+    // the default thumb is huge next to the bar
+    if (auto thumb = m_slider->getThumb()) thumb->setScale(.55f);
     if (!loaded) m_slider->setVisible(false);
 
     // ticks above the slider for every timing
@@ -221,38 +264,38 @@ void SpeedTimingsPopup::initPlayer(CCSize const& size) {
     // play / pause / step buttons
     auto makeStep = [&](const char* text, int deltaMS, float px) {
         auto spr = ButtonSprite::create(text, "goldFont.fnt", "GJ_button_04.png", .7f);
-        spr->setScale(.55f);
+        spr->setScale(.45f);
         auto btn = CCMenuItemExt::createSpriteExtra(spr, [this, deltaMS](auto) { onStep(deltaMS); });
         btn->setPosition({px, controlsY});
         btn->setEnabled(loaded);
         m_menu->addChild(btn);
     };
-    makeStep("-1s", -1000, 32.f);
-    makeStep("-0.1s", -100, 76.f);
+    makeStep("-1s", -1000, 24.f);
+    makeStep("-0.1s", -100, 60.f);
 
     auto playSpr = CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png");
-    fitNode(playSpr, 26.f, 26.f);
+    fitNode(playSpr, 20.f, 20.f);
     m_playButton = CCMenuItemExt::createSpriteExtra(playSpr, [this](auto) {
         m_player.togglePlay();
         updatePlayButton();
     });
-    m_playButton->setPosition({120.f, controlsY});
+    m_playButton->setPosition({96.f, controlsY});
     m_playButton->setEnabled(loaded);
     m_menu->addChild(m_playButton);
 
-    makeStep("+0.1s", 100, 164.f);
-    makeStep("+1s", 1000, 208.f);
+    makeStep("+0.1s", 100, 132.f);
+    makeStep("+1s", 1000, 168.f);
 
     m_clockLabel = CCLabelBMFont::create("0:00.000", "bigFont.fnt");
-    m_clockLabel->setScale(.45f);
+    m_clockLabel->setScale(.35f);
     m_clockLabel->setAnchorPoint({0.f, .5f});
-    m_clockLabel->setPosition({236.f, controlsY});
+    m_clockLabel->setPosition({190.f, controlsY});
     m_menu->addChild(m_clockLabel);
 
     auto markSpr = ButtonSprite::create("Mark", "goldFont.fnt", "GJ_button_02.png", .7f);
-    markSpr->setScale(.7f);
+    markSpr->setScale(.6f);
     auto markBtn = CCMenuItemExt::createSpriteExtra(markSpr, [this](auto) { onMark(); });
-    markBtn->setPosition({size.width - 40.f, controlsY});
+    markBtn->setPosition({size.width - 32.f, controlsY});
     markBtn->setEnabled(loaded);
     m_menu->addChild(markBtn);
 
@@ -312,7 +355,7 @@ void SpeedTimingsPopup::updatePlayButton() {
     auto spr = CCSprite::createWithSpriteFrameName(m_shownAsPlaying ? "GJ_pauseBtn_001.png"
                                                                     : "GJ_playBtn2_001.png");
     if (!spr) return;
-    fitNode(spr, 26.f, 26.f);
+    fitNode(spr, 20.f, 20.f);
     m_playButton->setNormalImage(spr);
     // keep the button centered on the new image
     m_playButton->setContentSize(spr->getScaledContentSize());
@@ -325,7 +368,7 @@ void SpeedTimingsPopup::updateClock(unsigned int ms) {
     auto text = st::formatClock(ms / 1000.f);
     if (m_player.getLengthMS() > 0) text += " / " + st::formatClock(m_player.getLengthMS() / 1000.f);
     m_clockLabel->setString(text.c_str());
-    m_clockLabel->limitLabelWidth(135.f, .45f, .1f);
+    m_clockLabel->limitLabelWidth(130.f, .35f, .1f);
 }
 
 void SpeedTimingsPopup::rebuildMarkers() {
@@ -335,10 +378,10 @@ void SpeedTimingsPopup::rebuildMarkers() {
     if (length == 0 || m_sliderWidth <= 0.f) return;
     for (auto& timing : m_timings) {
         float t = std::clamp(timing.time * 1000.f / (float)length, 0.f, 1.f);
-        auto tick = CCLayerColor::create({255, 220, 60, 220}, 2.f, 7.f);
+        auto tick = CCLayerColor::create({255, 220, 60, 220}, 1.5f, 5.f);
         tick->ignoreAnchorPointForPosition(false);
         tick->setAnchorPoint({.5f, 0.f});
-        tick->setPosition({(t - .5f) * m_sliderWidth, 7.f});
+        tick->setPosition({(t - .5f) * m_sliderWidth, 6.f});
         m_markerNode->addChild(tick);
     }
 }
@@ -377,8 +420,8 @@ void SpeedTimingsPopup::rebuildList() {
     m_pageLabel->setVisible(pageCount > 1);
     m_emptyLabel->setVisible(m_timings.empty());
 
-    const float rowHeight = 23.f;
-    const float top = 100.f - 15.f;
+    const float rowHeight = 19.f;
+    const float top = 84.f - 13.f;
     for (int i = 0; i < ROWS_PER_PAGE; i++) {
         size_t index = (size_t)(m_page * ROWS_PER_PAGE + i);
         if (index >= m_timings.size()) break;
@@ -387,37 +430,37 @@ void SpeedTimingsPopup::rebuildList() {
 
         // jump the player to this timing
         auto seekSpr = CCSprite::createWithSpriteFrameName("GJ_playBtn2_001.png");
-        fitNode(seekSpr, 15.f, 15.f);
+        fitNode(seekSpr, 12.f, 12.f);
         auto seekBtn = CCMenuItemExt::createSpriteExtra(seekSpr, [this, index](auto) { onSeekTo(index); });
-        seekBtn->setPosition({16.f, y});
+        seekBtn->setPosition({13.f, y});
         seekBtn->setEnabled(m_player.isLoaded());
         if (!m_player.isLoaded()) seekSpr->setOpacity(80);
         m_listMenu->addChild(seekBtn);
 
         auto text = fmt::format("{}  ({} sec)", st::formatClock(timing.time), st::formatTime(timing.time));
         auto label = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
-        label->setScale(.38f);
+        label->setScale(.3f);
         label->setAnchorPoint({0.f, .5f});
-        label->setPosition({32.f, y});
+        label->setPosition({26.f, y});
         m_listMenu->addChild(label);
 
         // tap the portal to change it to the selected one
         auto spr = createPortalSprite(timing.objectId);
-        fitPortal(spr, timing.objectId, 20.f);
+        fitPortal(spr, timing.objectId, 16.f);
         auto portalBtn = CCMenuItemExt::createSpriteExtra(spr, [this, index](auto) { onSetPortal(index); });
-        portalBtn->setPosition({262.f, y});
+        portalBtn->setPosition({228.f, y});
         m_listMenu->addChild(portalBtn);
 
         auto name = CCLabelBMFont::create(st::labelFor(timing.objectId), "goldFont.fnt");
-        name->setScale(.35f);
+        name->setScale(.3f);
         name->setAnchorPoint({0.f, .5f});
-        name->setPosition({280.f, y});
+        name->setPosition({242.f, y});
         m_listMenu->addChild(name);
 
         auto removeSpr = CCSprite::createWithSpriteFrameName("GJ_deleteIcon_001.png");
-        removeSpr->setScale(.5f);
+        removeSpr->setScale(.4f);
         auto removeBtn = CCMenuItemExt::createSpriteExtra(removeSpr, [this, index](auto) { onRemove(index); });
-        removeBtn->setPosition({360.f, y});
+        removeBtn->setPosition({322.f, y});
         m_listMenu->addChild(removeBtn);
     }
 }
